@@ -1,0 +1,306 @@
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const cfg = window.DUO_CONFIG || {};
+  let historyData = [];
+  let lastCalculation = null;
+
+  const num = id => {
+    const value = $(id).value.trim();
+    return value === "" ? NaN : Number(value);
+  };
+  const fmt = (n, digits=2) => Number.isFinite(n) ? n.toFixed(digits) : "—";
+  const pct = n => `${n >= 0 ? "+" : ""}${n.toFixed(2)} %`;
+  const validPositive = n => Number.isFinite(n) && n > 0;
+  const apiReady = () => cfg.APPS_SCRIPT_URL && cfg.APPS_SCRIPT_URL.startsWith("https://script.google.com/");
+
+  function makeId() {
+    const d = new Date();
+    const stamp = [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("");
+    const suffix = Math.random().toString(36).slice(2,7).toUpperCase();
+    return `DUO-${stamp}-${suffix}`;
+  }
+
+  function setMessage(id, message, error=false) {
+    const el = $(id);
+    el.textContent = message;
+    el.classList.toggle("error", error);
+  }
+
+  function orientationAxes(orientation) {
+    return orientation === "vertical"
+      ? { width:"CD", height:"MD" }
+      : { width:"MD", height:"CD" };
+  }
+
+  function axisValue(axis, md, cd) { return axis === "MD" ? md : cd; }
+
+  function calculateThermal() {
+    const orientation = $("testOrientation").value;
+    const axes = orientationAxes(orientation);
+    const pw = num("paperW"), ph = num("paperH"), aw = num("afterW"), ah = num("afterH");
+    if (![pw,ph,aw,ah].every(validPositive)) {
+      $("thermalMD").textContent = "—";
+      $("thermalCD").textContent = "—";
+      return null;
+    }
+    const mdBefore = axisValue(axes.height === "MD" ? "MD":"CD", ph, pw);
+    const cdBefore = axisValue(axes.width === "CD" ? "CD":"MD", ph, pw);
+    // Map dimensions to physical axes explicitly.
+    const beforeMD = orientation === "vertical" ? ph : pw;
+    const beforeCD = orientation === "vertical" ? pw : ph;
+    const afterMD = orientation === "vertical" ? ah : aw;
+    const afterCD = orientation === "vertical" ? aw : ah;
+    const kMD = afterMD / beforeMD;
+    const kCD = afterCD / beforeCD;
+    const vMD = (kMD - 1) * 100;
+    const vCD = (kCD - 1) * 100;
+    $("thermalMD").textContent = pct(vMD);
+    $("thermalCD").textContent = pct(vCD);
+    $("thermalMDLabel").textContent = `MD · coefficient ${kMD.toFixed(4)}`;
+    $("thermalCDLabel").textContent = `CD · coefficient ${kCD.toFixed(4)}`;
+    const laize = num("rollWidth");
+    const paperWidthOnRoll = orientation === "vertical" ? pw : ph;
+    const warning = $("laizeWarning");
+    if (validPositive(laize) && paperWidthOnRoll > laize) {
+      warning.textContent = `Attention : la dimension transversale du visuel (${paperWidthOnRoll.toFixed(2)} cm) dépasse la laize déclarée (${laize.toFixed(2)} cm). Vérifier l'orientation ou la mesure.`;
+      warning.classList.remove("hidden");
+    } else {
+      warning.classList.add("hidden");
+    }
+    return {orientation, beforeMD, beforeCD, afterMD, afterCD, kMD, kCD, variationMD:vMD, variationCD:vCD};
+  }
+
+  function calculateElastic(axis) {
+    const rest = num(axis === "MD" ? "restMD":"restCD");
+    const pull = num(axis === "MD" ? "pullMD":"pullCD");
+    const releaseRaw = $(axis === "MD" ? "releaseMD":"releaseCD").value.trim();
+    const release = releaseRaw === "" ? NaN : Number(releaseRaw);
+    const elasticEl = $(axis === "MD" ? "elasticMD":"elasticCD");
+    const residualEl = $(axis === "MD" ? "residualMD":"residualCD");
+    if (!validPositive(rest) || !validPositive(pull)) {
+      elasticEl.textContent = "—";
+      residualEl.textContent = "—";
+      return {rest:rest||null, pull:pull||null, release:Number.isFinite(release)?release:null, elongationPct:null, residualPct:null};
+    }
+    const elongation = (pull-rest)/rest*100;
+    elasticEl.textContent = pct(elongation);
+    const residual = validPositive(release) ? (release-rest)/rest*100 : NaN;
+    residualEl.textContent = Number.isFinite(residual) ? pct(residual) : "Non mesuré";
+    return {rest, pull, release:Number.isFinite(release)?release:null, elongationPct:elongation, residualPct:Number.isFinite(residual)?residual:null};
+  }
+
+  function refreshTestPreview() {
+    if (!$("testIdPreview")) return;
+    $("testIdPreview").textContent = $("testIdPreview").dataset.id || "Généré à l'enregistrement";
+  }
+
+  function thermalPayload() { return calculateThermal(); }
+
+  function readTestForm() {
+    const thermal = thermalPayload();
+    const fabric = $("fabric").value.trim();
+    const supplier = $("supplier").value.trim();
+    const rollWidth = num("rollWidth");
+    const date = $("testDate").value;
+    if (!fabric || !supplier || !validPositive(rollWidth) || !date) throw new Error("Complète le nom du tissu, le fournisseur, la laize et la date.");
+    if (!thermal) throw new Error("Complète les quatre dimensions du test thermique avec des valeurs positives.");
+    const elasticityMD = calculateElastic("MD");
+    const elasticityCD = calculateElastic("CD");
+    if ((elasticityMD.rest && !validPositive(elasticityMD.pull)) || (elasticityCD.rest && !validPositive(elasticityCD.pull))) {
+      throw new Error("Pour chaque axe du test d'élasticité commencé, renseigne une dimension au repos et une dimension sous traction.");
+    }
+    return {
+      type:"test",
+      testId:makeId(),
+      fabric, supplier, rollWidth, testDate:date,
+      calenderSetting:$("calenderSetting").value.trim(),
+      orientation:thermal.orientation,
+      paperWidth:num("paperW"), paperLength:num("paperH"),
+      afterWidth:num("afterW"), afterLength:num("afterH"),
+      beforeMD:thermal.beforeMD, beforeCD:thermal.beforeCD,
+      afterMD:thermal.afterMD, afterCD:thermal.afterCD,
+      thermalKMD:thermal.kMD, thermalKCD:thermal.kCD,
+      thermalVariationMD:thermal.variationMD, thermalVariationCD:thermal.variationCD,
+      elasticityMD, elasticityCD,
+      createdAt:new Date().toISOString()
+    };
+  }
+
+  async function saveToSheet(payload) {
+    if (!apiReady()) throw new Error("Google Sheets n'est pas configuré. Ajoute l'URL Apps Script dans config.js.");
+    // Apps Script Web Apps doPost reçoit un formulaire simple. no-cors évite le blocage CORS
+    // du navigateur, mais ne permet pas de lire la réponse : l'envoi reste à vérifier dans Sheets.
+    const body = new URLSearchParams({payload:JSON.stringify(payload)});
+    await fetch(cfg.APPS_SCRIPT_URL, {method:"POST", mode:"no-cors", body});
+    return {sent:true};
+  }
+
+  function resetTest() {
+    $("testForm").reset();
+    $("testDate").value = new Date().toISOString().slice(0,10);
+    ["thermalMD","thermalCD","elasticMD","elasticCD","residualMD","residualCD"].forEach(id => $(id).textContent="—");
+    $("laizeWarning").classList.add("hidden");
+    $("testIdPreview").textContent = "Généré à l'enregistrement";
+    setMessage("testMessage","");
+  }
+
+  function renderCalculation() {
+    const frameW = num("frameW"), frameH = num("frameH");
+    const kMD = num("calcKMD"), kCD = num("calcKCD");
+    const bleed = num("bleed"), scale = num("printerScale"), sewKMD = num("sewKMD"), sewKCD = num("sewKCD");
+    const orientation = $("calcOrientation").value;
+    if (![frameW,frameH,kMD,kCD,bleed,scale,sewKMD,sewKCD].every(Number.isFinite) ||
+        !validPositive(frameW) || !validPositive(frameH) || !validPositive(kMD) ||
+        !validPositive(kCD) || bleed < 0 || scale <= -100 || !validPositive(sewKMD) || !validPositive(sewKCD)) {
+      $("outW").textContent = $("outH").textContent = "—";
+      $("outWPercent").textContent = $("outHPercent").textContent = "Paramètres à vérifier";
+      lastCalculation = null;
+      return;
+    }
+    const axes = orientationAxes(orientation);
+    const kWidth = axisValue(axes.width,kMD,kCD);
+    const kHeight = axisValue(axes.height,kMD,kCD);
+    const finalTargetW = frameW + 2*(bleed/10);
+    const finalTargetH = frameH + 2*(bleed/10);
+    const printerFactor = 1 + scale/100;
+    const sewWidth = axisValue(axes.width,sewKMD,sewKCD);
+    const sewHeight = axisValue(axes.height,sewKMD,sewKCD);
+    const outW = finalTargetW / (kWidth * sewWidth * printerFactor);
+    const outH = finalTargetH / (kHeight * sewHeight * printerFactor);
+    const correctionW = (outW/frameW - 1)*100;
+    const correctionH = (outH/frameH - 1)*100;
+    $("outW").textContent = `${outW.toFixed(2)} cm`;
+    $("outH").textContent = `${outH.toFixed(2)} cm`;
+    $("outWPercent").textContent = `Correction vs gorge : ${pct(correctionW)}`;
+    $("outHPercent").textContent = `Correction vs gorge : ${pct(correctionH)}`;
+    $("calcBreakdown").textContent =
+      `Cible finale largeur : ${finalTargetW.toFixed(2)} cm · cible finale hauteur : ${finalTargetH.toFixed(2)} cm. `+
+      `Largeur compensée avec l'axe ${axes.width} (K=${kWidth.toFixed(4)}), hauteur avec l'axe ${axes.height} (K=${kHeight.toFixed(4)}). `+
+      `Facteur imprimeur : ${printerFactor.toFixed(4)} · coefficient couture largeur (${axes.width}) : ${sewWidth.toFixed(4)} · coefficient couture hauteur (${axes.height}) : ${sewHeight.toFixed(4)}. `+
+      `L'élasticité manuelle n'est pas appliquée au calcul.`;
+    lastCalculation = {
+      type:"calculation", calculationId:makeId(), createdAt:new Date().toISOString(),
+      selectedTestId:$("calcTestSelect").value || "",
+      orientation, frameWidth:frameW, frameHeight:frameH, bleedPerSideMm:bleed,
+      printerScalePercent:scale, sewKMD, sewKCD, thermalKMD:kMD, thermalKCD:kCD,
+      illustratorWidth:outW, illustratorHeight:outH,
+      correctionWidthPercent:correctionW, correctionHeightPercent:correctionH,
+      widthAxis:axes.width, heightAxis:axes.height
+    };
+  }
+
+  function loadTestIntoCalculator(test) {
+    $("calcKMD").value = Number(test.thermalKMD).toFixed(4);
+    $("calcKCD").value = Number(test.thermalKCD).toFixed(4);
+    $("calcOrientation").value = test.orientation || "vertical";
+    renderCalculation();
+  }
+
+  function jsonp(url) {
+    return new Promise((resolve,reject) => {
+      const callback = `duoCallback_${Date.now()}_${Math.floor(Math.random()*10000)}`;
+      const script = document.createElement("script");
+      const timer = setTimeout(() => { cleanup(); reject(new Error("Délai dépassé lors de la lecture de Google Sheets.")); }, 15000);
+      function cleanup(){ clearTimeout(timer); delete window[callback]; script.remove(); }
+      window[callback] = data => { cleanup(); resolve(data); };
+      script.onerror = () => { cleanup(); reject(new Error("Impossible de lire Google Sheets. Vérifie le déploiement Apps Script.")); };
+      script.src = `${url}?action=list&callback=${callback}&_=${Date.now()}`;
+      document.body.appendChild(script);
+    });
+  }
+
+  async function refreshHistory() {
+    if (!apiReady()) {
+      $("historyBody").innerHTML = '<tr><td colspan="7" class="empty">Configure l’URL Apps Script dans config.js pour charger l’historique.</td></tr>';
+      return;
+    }
+    $("historyCount").textContent = "Chargement…";
+    try {
+      const response = await jsonp(cfg.APPS_SCRIPT_URL);
+      if (!response || !response.ok) throw new Error(response?.error || "Réponse invalide.");
+      historyData = response.tests || [];
+      renderHistory();
+      populateTestSelect();
+    } catch (err) {
+      $("historyCount").textContent = "Erreur de connexion";
+      $("historyBody").innerHTML = `<tr><td colspan="7" class="empty">${escapeHtml(err.message)}</td></tr>`;
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  }
+
+  function renderHistory() {
+    const query = $("historySearch").value.toLowerCase().trim();
+    const rows = historyData.filter(t => [t.testId,t.fabric,t.supplier,t.testDate].join(" ").toLowerCase().includes(query));
+    $("historyCount").textContent = `${rows.length} test(s)`;
+    $("historyBody").innerHTML = rows.length ? rows.map(t => `<tr>
+      <td>${escapeHtml(t.testId)}</td><td>${escapeHtml(t.testDate)}</td>
+      <td>${escapeHtml(t.fabric)}</td><td>${escapeHtml(t.supplier)}</td>
+      <td>${fmt(Number(t.rollWidth),1)} cm</td>
+      <td>${fmt(Number(t.thermalVariationMD))}%</td><td>${fmt(Number(t.thermalVariationCD))}%</td>
+    </tr>`).join("") : '<tr><td colspan="7" class="empty">Aucun résultat.</td></tr>';
+  }
+
+  function populateTestSelect() {
+    const select = $("calcTestSelect");
+    const current = select.value;
+    select.innerHTML = '<option value="">Choisir une bobine / un test…</option>' +
+      historyData.map(t => `<option value="${escapeHtml(t.testId)}">${escapeHtml(t.fabric)} · ${escapeHtml(t.supplier)} · ${escapeHtml(t.testId)}</option>`).join("");
+    if (historyData.some(t => t.testId === current)) select.value = current;
+  }
+
+  function switchView(viewId) {
+    document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active",b.dataset.view===viewId));
+    document.querySelectorAll(".view").forEach(v => v.classList.toggle("active",v.id===viewId));
+    if (viewId==="historyView") refreshHistory();
+  }
+
+  function downloadCsv() {
+    const headers = ["testId","testDate","fabric","supplier","rollWidth","orientation","paperWidth","paperLength","afterWidth","afterLength","thermalKMD","thermalKCD","thermalVariationMD","thermalVariationCD"];
+    const lines = [headers.join(";"), ...historyData.map(t=>headers.map(h=>String(t[h]??"").replace(/;/g,",")).join(";"))];
+    const blob = new Blob(["\uFEFF"+lines.join("\n")],{type:"text/csv;charset=utf-8"});
+    const a = document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="DUO_historique_tests.csv"; a.click(); URL.revokeObjectURL(a.href);
+  }
+
+  document.querySelectorAll(".tab").forEach(b => b.addEventListener("click",()=>switchView(b.dataset.view)));
+  ["testOrientation","paperW","paperH","afterW","afterH","rollWidth"].forEach(id => $(id).addEventListener("input",calculateThermal));
+  ["restMD","pullMD","releaseMD"].forEach(id => $(id).addEventListener("input",()=>calculateElastic("MD")));
+  ["restCD","pullCD","releaseCD"].forEach(id => $(id).addEventListener("input",()=>calculateElastic("CD")));
+  $("testForm").addEventListener("submit",async e=>{
+    e.preventDefault(); setMessage("testMessage","Préparation de l'enregistrement…");
+    try {
+      const payload = readTestForm();
+      $("testIdPreview").textContent = payload.testId;
+      await saveToSheet(payload);
+      setMessage("testMessage",`Envoi effectué pour ${payload.testId}. Vérifie la ligne correspondante dans Google Sheets : le navigateur ne peut pas confirmer la réponse du serveur en mode d'envoi sécurisé.`);
+    } catch(err) { setMessage("testMessage",err.message,true); }
+  });
+  $("resetTest").addEventListener("click",resetTest);
+  ["frameW","frameH","calcKMD","calcKCD","calcOrientation","bleed","printerScale","sewKMD","sewKCD"].forEach(id=>$(id).addEventListener("input",renderCalculation));
+  $("calcTestSelect").addEventListener("change",()=>{
+    const test=historyData.find(t=>t.testId===$("calcTestSelect").value);
+    if(test) loadTestIntoCalculator(test);
+  });
+  $("copyCalc").addEventListener("click",()=>{
+    if(!lastCalculation) return setMessage("calcMessage","Renseigne les paramètres du calcul.",true);
+    const c=lastCalculation;
+    const text=`DUO TEXTILE CALCULATOR\nTest : ${c.selectedTestId}\nOrientation : ${c.orientation}\nCadre entre gorges : ${c.frameWidth} x ${c.frameHeight} cm\nFond perdu final : ${c.bleedPerSideMm} mm/côté\nDimensions Illustrator : ${c.illustratorWidth.toFixed(2)} x ${c.illustratorHeight.toFixed(2)} cm\nCorrections : largeur ${c.correctionWidthPercent.toFixed(2)} % / hauteur ${c.correctionHeightPercent.toFixed(2)} %`;
+    navigator.clipboard.writeText(text).then(()=>setMessage("calcMessage","Résultats copiés.")).catch(()=>setMessage("calcMessage","Copie non disponible dans ce navigateur.",true));
+  });
+  $("saveCalc").addEventListener("click",async()=>{
+    if(!lastCalculation) return setMessage("calcMessage","Renseigne les paramètres du calcul.",true);
+    try { await saveToSheet(lastCalculation); setMessage("calcMessage","Calcul envoyé. Vérifie l'onglet CALCULS dans Google Sheets."); }
+    catch(err){ setMessage("calcMessage",err.message,true); }
+  });
+  $("refreshHistory").addEventListener("click",refreshHistory);
+  $("historySearch").addEventListener("input",renderHistory);
+
+  $("testDate").value = new Date().toISOString().slice(0,10);
+  $("bleed").value = cfg.DEFAULT_BLEED_MM ?? 5;
+  $("printerScale").value = cfg.DEFAULT_PRINTER_SCALE_PERCENT ?? 1;
+  $("testIdPreview").textContent = "Généré à l'enregistrement";
+  renderCalculation();
+})();
