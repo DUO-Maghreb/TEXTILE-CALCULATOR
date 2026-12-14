@@ -54,12 +54,6 @@
         <div class="panel">
           <div class="panel-title-row"><div><h3>Test 1 — Comportement thermique</h3><p class="hint">Mesurer le visuel sur papier, puis le tissu après calandre et refroidissement.</p></div><span class="tag blue">190 °C · Paramètre indicatif</span></div>
           <div class="grid two">
-            <label>Orientation du visuel
-              <select id="testOrientation">
-                <option value="vertical">Verticale — hauteur dans le sens machine</option>
-                <option value="horizontal">Horizontale — largeur dans le sens machine</option>
-              </select>
-            </label>
             <label>Vitesse / réglage calandre (facultatif)<input id="calenderSetting" placeholder="Ex. vitesse 1,2 m/min"></label>
           </div>
           <div class="measure-block">
@@ -68,6 +62,13 @@
               <label>Largeur papier<input id="paperW" required type="number" min="0.01" step="0.01" placeholder="Ex. 100"></label>
               <label>Longueur papier<input id="paperH" required type="number" min="0.01" step="0.01" placeholder="Ex. 100"></label>
             </div>
+            <label class="axis-pick">Quelle dimension est placée dans le sens de la largeur de la calandre (250 cm) ?
+              <select id="testOrientation">
+                <option value="vertical">La largeur papier</option>
+                <option value="horizontal">La longueur papier</option>
+              </select>
+            </label>
+            <p class="hint" id="axisHint">Saisir les deux dimensions, puis indiquer laquelle traverse la calandre en travers (côté 250 cm). L'autre dimension avance dans le sens de déroulement.</p>
           </div>
           <div class="measure-block">
             <h4>Dimensions mesurées sur le tissu après calandre (cm)</h4>
@@ -80,7 +81,7 @@
             <div class="result-tile"><span>Variation thermique — sens machine</span><strong id="thermalMD">—</strong><small id="thermalMDLabel">MD</small></div>
             <div class="result-tile"><span>Variation thermique — transversal</span><strong id="thermalCD">—</strong><small id="thermalCDLabel">CD</small></div>
           </div>
-          <p class="note">MD = sens de déroulement de la bobine. CD = sens transversal / laize. L'orientation convertit automatiquement largeur et longueur du visuel vers ces deux axes.</p>
+          <p class="note">MD = sens de déroulement de la bobine. CD = sens transversal / laize. Le choix de la dimension « dans le sens de la largeur de la calandre » convertit automatiquement largeur et longueur du visuel vers ces deux axes.</p>
           <p id="laizeWarning" class="warning hidden"></p>
         </div>
 
