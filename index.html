@@ -1,206 +1,170 @@
-<!doctype html>
-<html lang="fr">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#142d4e">
-  <title>DUO Textile Calculator</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-mark">D</div>
-      <div><strong>DUO</strong><span>TEXTILE CALCULATOR</span></div>
-    </div>
-    <div class="top-meta"><span class="status-dot"></span> Outil de production</div>
-  </header>
+/**
+ * DUO TEXTILE CALCULATOR — Google Apps Script
+ *
+ * INSTALLATION :
+ * 1. Créer un Google Sheet.
+ * 2. Extensions > Apps Script.
+ * 3. Coller ce fichier dans Code.gs.
+ * 4. Exécuter setupSheets() une fois et autoriser les accès.
+ * 5. Déployer > Nouveau déploiement > Application Web.
+ * 6. Exécuter en tant que : Moi.
+ * 7. Accès : selon la politique de sécurité de DUO. Pour un prototype, limiter aux utilisateurs autorisés.
+ * 8. Copier l'URL /exec dans config.js.
+ *
+ * NOTE SÉCURITÉ :
+ * Une application web publique avec écriture anonyme n'est pas adaptée à des données sensibles.
+ * Le contrôle d'accès Google Apps Script doit être configuré selon le domaine et les comptes autorisés.
+ */
 
-  <main class="container">
-    <section class="hero">
-      <div>
-        <p class="eyebrow">PRODUCTION · SUBLIMATION · SEG</p>
-        <h1>Textile Calculator</h1>
-        <p class="muted">Qualification des bobines et calcul des dimensions de visuels.</p>
-      </div>
-      <div class="hero-chip">Version 1.0 · Prototype</div>
-    </section>
+const SHEET_TESTS = "TESTS";
+const SHEET_CALCULS = "CALCULS";
 
-    <nav class="tabs" aria-label="Navigation principale">
-      <button class="tab active" data-view="testView">Nouveau test</button>
-      <button class="tab" data-view="calcView">Calculateur SEG</button>
-      <button class="tab" data-view="historyView">Historique</button>
-    </nav>
+function doGet(e) {
+  const action = (e && e.parameter && e.parameter.action) || "ping";
+  let result;
+  try {
+    if (action === "list") {
+      result = { ok: true, tests: readTests_() };
+    } else {
+      result = { ok: true, service: "DUO TEXTILE CALCULATOR API", version: "1.1" };
+    }
+  } catch (err) {
+    result = { ok: false, error: String(err) };
+  }
 
-    <section id="testView" class="view active">
-      <form id="testForm">
-        <div class="section-heading">
-          <div><p class="eyebrow">01 / QUALIFICATION</p><h2>Nouveau test de bobine</h2></div>
-          <span class="tag">Test thermique + élasticité</span>
-        </div>
+  const callback = e && e.parameter && e.parameter.callback;
+  if (callback && /^[A-Za-z_$][0-9A-Za-z_$]*$/.test(callback)) {
+    return ContentService
+      .createTextOutput(callback + "(" + JSON.stringify(result) + ");")
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+  return ContentService
+    .createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}
 
-        <div class="panel">
-          <h3>Identification de la bobine</h3>
-          <p class="hint">Quatre informations d'identification, comme défini dans le cahier des charges.</p>
-          <div class="grid four">
-            <label>Nom du tissu<input id="fabric" required placeholder="Ex. Panopac"></label>
-            <label>Fournisseur<input id="supplier" required placeholder="Nom du fournisseur"></label>
-            <label>Laize de la bobine (cm)<input id="rollWidth" required type="number" min="1" step="0.1" placeholder="Ex. 320"></label>
-            <label>Date du test<input id="testDate" required type="date"></label>
-          </div>
-          <div class="id-preview">Référence générée automatiquement : <strong id="testIdPreview">À la création</strong></div>
-        </div>
+function doPost(e) {
+  try {
+    const raw = e && e.parameter && e.parameter.payload;
+    if (!raw) throw new Error("Paramètre payload manquant.");
+    const payload = JSON.parse(raw);
+    if (payload.type === "test") {
+      validateTest_(payload);
+      appendTest_(payload);
+    } else if (payload.type === "calculation") {
+      appendCalculation_(payload);
+    } else {
+      throw new Error("Type d'enregistrement inconnu.");
+    }
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: true, id: payload.testId || payload.calculationId }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
 
-        <div class="panel">
-          <div class="panel-title-row"><div><h3>Test 1 — Comportement thermique</h3><p class="hint">Mesurer le visuel sur papier, puis le tissu après calandre et refroidissement.</p></div><span class="tag blue">190 °C · Paramètre indicatif</span></div>
-          <div class="grid two">
-            <label>Orientation du visuel
-              <select id="testOrientation">
-                <option value="vertical">Verticale — hauteur dans le sens machine</option>
-                <option value="horizontal">Horizontale — largeur dans le sens machine</option>
-              </select>
-            </label>
-            <label>Vitesse / réglage calandre (facultatif)<input id="calenderSetting" placeholder="Ex. vitesse 1,2 m/min"></label>
-          </div>
-          <div class="measure-block">
-            <h4>Dimensions du visuel imprimé sur papier (cm)</h4>
-            <div class="grid two">
-              <label>Largeur papier<input id="paperW" required type="number" min="0.01" step="0.01" placeholder="Ex. 100"></label>
-              <label>Longueur papier<input id="paperH" required type="number" min="0.01" step="0.01" placeholder="Ex. 100"></label>
-            </div>
-          </div>
-          <div class="measure-block">
-            <h4>Dimensions mesurées sur le tissu après calandre (cm)</h4>
-            <div class="grid two">
-              <label>Largeur après calandre<input id="afterW" required type="number" min="0.01" step="0.01" placeholder="Ex. 98"></label>
-              <label>Longueur après calandre<input id="afterH" required type="number" min="0.01" step="0.01" placeholder="Ex. 99"></label>
-            </div>
-          </div>
-          <div class="results-grid" id="thermalResults">
-            <div class="result-tile"><span>Variation thermique — sens machine</span><strong id="thermalMD">—</strong><small id="thermalMDLabel">MD</small></div>
-            <div class="result-tile"><span>Variation thermique — transversal</span><strong id="thermalCD">—</strong><small id="thermalCDLabel">CD</small></div>
-          </div>
-          <p class="note">MD = sens de déroulement de la bobine. CD = sens transversal / laize. L'orientation convertit automatiquement largeur et longueur du visuel vers ces deux axes.</p>
-          <p id="laizeWarning" class="warning hidden"></p>
-        </div>
+function setupSheets() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error("Ouvre Apps Script depuis le Google Sheet cible.");
+  const testsHeaders = [
+    "testId","testDate","fabric","supplier","rollWidth","calenderSetting","orientation",
+    "paperWidth_cm","paperLength_cm","afterWidth_cm","afterLength_cm",
+    "beforeMD_cm","beforeCD_cm","afterMD_cm","afterCD_cm",
+    "thermalKMD","thermalKCD","thermalVariationMD_pct","thermalVariationCD_pct",
+    "elasticMD_rest_cm","elasticMD_pull_cm","elasticMD_release_cm","elasticMD_elongation_pct","elasticMD_residual_pct",
+    "elasticCD_rest_cm","elasticCD_pull_cm","elasticCD_release_cm","elasticCD_elongation_pct","elasticCD_residual_pct",
+    "createdAt"
+  ];
+  const calcHeaders = [
+    "calculationId","createdAt","selectedTestId","orientation","frameWidth_cm","frameHeight_cm",
+    "bleedPerSide_mm","printerScale_pct","sewKMD","sewKCD","thermalKMD","thermalKCD",
+    "illustratorWidth_cm","illustratorHeight_cm","correctionWidth_pct","correctionHeight_pct",
+    "widthAxis","heightAxis","elasticMD_pct","elasticCD_pct","tension_pct"
+  ];
+  createOrPrepareSheet_(ss, SHEET_TESTS, testsHeaders);
+  createOrPrepareSheet_(ss, SHEET_CALCULS, calcHeaders);
+  return "Onglets TESTS et CALCULS prêts.";
+}
 
-        <div class="panel">
-          <h3>Test 2 — Élasticité manuelle</h3>
-          <p class="hint">Effectuer le test sur le tissu après calandre. Utiliser une méthode de traction aussi constante que possible d'un essai à l'autre.</p>
-          <div class="grid two">
-            <div class="measure-block">
-              <h4>Sens machine (MD)</h4>
-              <label>Dimension au repos (cm)<input id="restMD" type="number" min="0.01" step="0.01" placeholder="Ex. 50"></label>
-              <label>Dimension sous traction (cm)<input id="pullMD" type="number" min="0.01" step="0.01" placeholder="Ex. 52"></label>
-              <label>Dimension après relâchement (cm)<input id="releaseMD" type="number" min="0.01" step="0.01" placeholder="Facultatif"></label>
-              <div class="mini-result">Allongement MD : <strong id="elasticMD">—</strong><br>Déformation résiduelle : <strong id="residualMD">—</strong></div>
-            </div>
-            <div class="measure-block">
-              <h4>Sens transversal (CD)</h4>
-              <label>Dimension au repos (cm)<input id="restCD" type="number" min="0.01" step="0.01" placeholder="Ex. 50"></label>
-              <label>Dimension sous traction (cm)<input id="pullCD" type="number" min="0.01" step="0.01" placeholder="Ex. 54"></label>
-              <label>Dimension après relâchement (cm)<input id="releaseCD" type="number" min="0.01" step="0.01" placeholder="Facultatif"></label>
-              <div class="mini-result">Allongement CD : <strong id="elasticCD">—</strong><br>Déformation résiduelle : <strong id="residualCD">—</strong></div>
-            </div>
-          </div>
-          <p class="note">Le test manuel est indicatif : la force appliquée peut varier selon l'opérateur. L'élasticité est utilisée dans le calculateur SEG : le tissu est imprimé plus petit, puis tendu au montage jusqu'aux dimensions finales.</p>
-        </div>
+function createOrPrepareSheet_(ss, name, headers) {
+  let sh = ss.getSheetByName(name);
+  if (!sh) sh = ss.insertSheet(name);
+  // Réécrit toujours les en-têtes (ajoute les nouvelles colonnes sans toucher aux données).
+  sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+  sh.setFrozenRows(1);
+  sh.getRange(1,1,1,headers.length).setFontWeight("bold").setBackground("#142d4e").setFontColor("#ffffff");
+  sh.autoResizeColumns(1, headers.length);
+}
 
-        <div class="form-actions">
-          <button type="button" class="button secondary" id="resetTest">Effacer</button>
-          <button type="submit" class="button primary">Enregistrer le test</button>
-        </div>
-        <div id="testMessage" class="message" role="status"></div>
-      </form>
-    </section>
+function validateTest_(p) {
+  ["testId","testDate","fabric","supplier","orientation"].forEach(k => {
+    if (!p[k]) throw new Error("Champ obligatoire manquant : " + k);
+  });
+  ["rollWidth","paperWidth","paperLength","afterWidth","afterLength","thermalKMD","thermalKCD"].forEach(k => {
+    if (!(Number(p[k]) > 0)) throw new Error("Mesure invalide : " + k);
+  });
+}
 
-    <section id="calcView" class="view">
-      <div class="section-heading">
-        <div><p class="eyebrow">02 / PRÉPARATION IMPRESSION</p><h2>Calculateur de visuel SEG</h2></div>
-        <span class="tag">Calcul inverse</span>
-      </div>
-      <div class="panel">
-        <h3>Bobine qualifiée</h3>
-        <div class="grid two">
-          <label>Choisir un test enregistré
-            <select id="calcTestSelect"><option value="">Saisir ou charger un test</option></select>
-          </label>
-          <label>Orientation du visuel
-            <select id="calcOrientation">
-              <option value="vertical">Verticale — hauteur dans le sens machine</option>
-              <option value="horizontal">Horizontale — largeur dans le sens machine</option>
-            </select>
-          </label>
-        </div>
-        <div class="grid two">
-          <label>Coefficient thermique MD<input id="calcKMD" type="number" step="0.0001" value="1"></label>
-          <label>Coefficient thermique CD<input id="calcKCD" type="number" step="0.0001" value="1"></label>
-        </div>
-        <div class="grid two">
-          <label>Allongement élasticité MD (%)<input id="calcElMD" type="number" min="0" step="0.01" value="0"></label>
-          <label>Allongement élasticité CD (%)<input id="calcElCD" type="number" min="0" step="0.01" value="0"></label>
-        </div>
-        <p class="hint">Les coefficients thermiques et l'élasticité sont préremplis depuis le test sélectionné. Tu peux les corriger uniquement si tu disposes d'une validation documentée.</p>
-        <p id="rollWarning" class="warning hidden"></p>
-      </div>
-      <div class="panel">
-        <h3>Dimensions du cadre</h3>
-        <div class="grid two">
-          <label>Largeur entre gorges (cm)<input id="frameW" type="number" min="0.01" step="0.01" value="96"></label>
-          <label>Hauteur entre gorges (cm)<input id="frameH" type="number" min="0.01" step="0.01" value="250"></label>
-        </div>
-      </div>
-      <div class="panel">
-        <h3>Paramètres d'impression et SEG</h3>
-        <div class="grid three">
-          <label>Fond perdu final par côté (mm)<input id="bleed" type="number" min="0" step="0.1" value="5"></label>
-          <label>Agrandissement imprimeur (%)<input id="printerScale" type="number" min="-99" step="0.1" value="1"></label>
-          <label>Coefficient couture MD<input id="sewKMD" type="number" min="0.0001" step="0.0001" value="1"></label>
-          <label>Coefficient couture CD<input id="sewKCD" type="number" min="0.0001" step="0.0001" value="1"></label>
-          <label>Tension au montage (% de l'allongement testé)<input id="tensionPct" type="number" min="0" max="100" step="1" value="100"></label>
-        </div>
-        <p class="note">La tension au montage indique quelle part de l'allongement mesuré au test manuel est réellement appliquée sur le cadre (100 % = tissu tendu comme lors du test ; 0 % = élasticité ignorée). Les coefficients couture MD et CD sont initialisés à 1,0000 (aucune variation supposée). Ils doivent être remplacés par des valeurs issues d'essais de couture et de montage validés. Le fond perdu est une cible finale : il est intégré avant le calcul inverse, et non ajouté après impression.</p>
-      </div>
-      <div class="panel output-panel">
-        <div class="panel-title-row"><div><p class="eyebrow">RÉSULTAT</p><h3>Dimensions à préparer sur Illustrator</h3></div><span class="tag green">En cm</span></div>
-        <div class="results-grid big">
-          <div class="result-tile"><span>Largeur Illustrator</span><strong id="outW">—</strong><small id="outWPercent">Correction : —</small></div>
-          <div class="result-tile"><span>Hauteur Illustrator</span><strong id="outH">—</strong><small id="outHPercent">Correction : —</small></div>
-        </div>
-        <div class="calc-breakdown" id="calcBreakdown">Renseigne les paramètres pour afficher le calcul.</div>
-        <div class="form-actions">
-          <button class="button secondary" id="copyCalc" type="button">Copier les résultats</button>
-          <button class="button primary" id="saveCalc" type="button">Enregistrer ce calcul</button>
-        </div>
-        <div id="calcMessage" class="message" role="status"></div>
-      </div>
-    </section>
+function appendTest_(p) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(SHEET_TESTS) || (setupSheets(), ss.getSheetByName(SHEET_TESTS));
+  const md = p.elasticityMD || {};
+  const cd = p.elasticityCD || {};
+  const row = [
+    p.testId,p.testDate,p.fabric,p.supplier,p.rollWidth,p.calenderSetting,p.orientation,
+    p.paperWidth,p.paperLength,p.afterWidth,p.afterLength,
+    p.beforeMD,p.beforeCD,p.afterMD,p.afterCD,
+    p.thermalKMD,p.thermalKCD,p.thermalVariationMD,p.thermalVariationCD,
+    md.rest ?? "",md.pull ?? "",md.release ?? "",md.elongationPct ?? "",md.residualPct ?? "",
+    cd.rest ?? "",cd.pull ?? "",cd.release ?? "",cd.elongationPct ?? "",cd.residualPct ?? "",
+    p.createdAt
+  ];
+  sh.appendRow(row);
+}
 
-    <section id="historyView" class="view">
-      <div class="section-heading">
-        <div><p class="eyebrow">03 / TRAÇABILITÉ</p><h2>Historique des tests</h2></div>
-        <button class="button secondary" id="refreshHistory">Actualiser</button>
-      </div>
-      <div class="panel">
-        <div class="history-tools">
-          <input id="historySearch" placeholder="Rechercher tissu, fournisseur ou référence...">
-          <span id="historyCount" class="hint">Historique non chargé</span>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Référence</th><th>Date</th><th>Tissu</th><th>Fournisseur</th><th>Laize</th><th>Thermique MD</th><th>Thermique CD</th></tr></thead>
-            <tbody id="historyBody"><tr><td colspan="7" class="empty">Connecte Google Sheets pour charger l'historique.</td></tr></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
+function appendCalculation_(p) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(SHEET_CALCULS) || (setupSheets(), ss.getSheetByName(SHEET_CALCULS));
+  sh.appendRow([
+    p.calculationId,p.createdAt,p.selectedTestId,p.orientation,p.frameWidth,p.frameHeight,
+    p.bleedPerSideMm,p.printerScalePercent,p.sewKMD,p.sewKCD,p.thermalKMD,p.thermalKCD,
+    p.illustratorWidth,p.illustratorHeight,p.correctionWidthPercent,p.correctionHeightPercent,
+    p.widthAxis,p.heightAxis,p.elasticMDPct,p.elasticCDPct,p.tensionPct
+  ]);
+}
 
-    <footer>
-      <span>DUO MAGHREB · TEXTILE CALCULATOR</span>
-      <span>Prototype interne — valider chaque nouveau lot par un montage réel.</span>
-    </footer>
-  </main>
-  <script src="config.js"></script>
-  <script src="script.js"></script>
-</body>
-</html>
+function readTests_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(SHEET_TESTS);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const values = sh.getDataRange().getValues();
+  const headers = values.shift();
+  return values.reverse().map(row => {
+    const obj = {};
+    headers.forEach((h,i) => obj[h] = row[i]);
+    return {
+      testId: obj.testId,
+      testDate: formatDate_(obj.testDate),
+      fabric: obj.fabric,
+      supplier: obj.supplier,
+      rollWidth: obj.rollWidth,
+      orientation: obj.orientation,
+      thermalKMD: obj.thermalKMD,
+      thermalKCD: obj.thermalKCD,
+      thermalVariationMD: obj.thermalVariationMD_pct,
+      thermalVariationCD: obj.thermalVariationCD_pct,
+      elasticMDPct: obj.elasticMD_elongation_pct,
+      elasticCDPct: obj.elasticCD_elongation_pct,
+      residualMDPct: obj.elasticMD_residual_pct,
+      residualCDPct: obj.elasticCD_residual_pct
+    };
+  });
+}
+
+function formatDate_(value) {
+  if (value instanceof Date) return Utilities.formatDate(value, Session.getScriptTimeZone(), "yyyy-MM-dd");
+  return String(value || "");
+}
