@@ -4,6 +4,8 @@
   const cfg = window.DUO_CONFIG || {};
   let historyData = [];
   let lastCalculation = null;
+  let staleBackend = false;
+  const STALE_MSG = "⚠ Le déploiement Apps Script est une ancienne version : l'élasticité n'est pas renvoyée. Redéployer Code.gs (Déployer > Gérer les déploiements > Modifier > Nouvelle version).";
 
   const num = id => {
     const value = $(id).value.trim();
@@ -37,7 +39,20 @@
 
   function axisValue(axis, md, cd) { return axis === "MD" ? md : cd; }
 
+  function updateAxisLabels() {
+    const pw = num("paperW"), ph = num("paperH");
+    const opts = $("testOrientation").options;
+    const f = v => Number.isFinite(v) ? ` (${v} cm)` : "";
+    opts[0].textContent = `La largeur papier${f(pw)}`;
+    opts[1].textContent = `La longueur papier${f(ph)}`;
+    const orientation = $("testOrientation").value;
+    const cd = orientation === "vertical" ? "largeur" : "longueur";
+    const md = orientation === "vertical" ? "longueur" : "largeur";
+    $("axisHint").textContent = `La ${cd} papier traverse la calandre (sens transversal, CD) ; la ${md} papier avance dans le sens de déroulement (MD).`;
+  }
+
   function calculateThermal() {
+    updateAxisLabels();
     const orientation = $("testOrientation").value;
     const pw = num("paperW"), ph = num("paperH"), aw = num("afterW"), ah = num("afterH");
     if (![pw,ph,aw,ah].every(validPositive)) {
@@ -59,10 +74,12 @@
     $("thermalMDLabel").textContent = `MD · coefficient ${kMD.toFixed(4)}`;
     $("thermalCDLabel").textContent = `CD · coefficient ${kCD.toFixed(4)}`;
     const laize = num("rollWidth");
+    const calW = Number(cfg.CALENDER_WIDTH_CM) || 250;
+    const limit = validPositive(laize) ? Math.min(laize, calW) : calW;
     const paperWidthOnRoll = orientation === "vertical" ? pw : ph;
     const warning = $("laizeWarning");
-    if (validPositive(laize) && paperWidthOnRoll > laize) {
-      warning.textContent = `Attention : la dimension transversale du visuel (${paperWidthOnRoll.toFixed(2)} cm) dépasse la laize déclarée (${laize.toFixed(2)} cm). Vérifier l'orientation ou la mesure.`;
+    if (paperWidthOnRoll > limit) {
+      warning.textContent = `Attention : la dimension placée en travers (${paperWidthOnRoll.toFixed(2)} cm) dépasse ${validPositive(laize) && laize < calW ? "la laize déclarée" : "la largeur de la calandre"} (${limit.toFixed(2)} cm). Vérifier le choix de la dimension ou la mesure.`;
       warning.classList.remove("hidden");
     } else {
       warning.classList.add("hidden");
@@ -168,6 +185,7 @@
     $("laizeWarning").classList.add("hidden");
     $("testIdPreview").textContent = "Généré à l'enregistrement";
     setMessage("testMessage","");
+    updateAxisLabels();
   }
 
   function renderCalculation() {
@@ -242,7 +260,7 @@
     $("calcOrientation").value = test.orientation || "vertical";
     $("calcElMD").value = hasVal(test.elasticMDPct) ? Number(test.elasticMDPct).toFixed(2) : 0;
     $("calcElCD").value = hasVal(test.elasticCDPct) ? Number(test.elasticCDPct).toFixed(2) : 0;
-    $("elasticNote").textContent = (hasVal(test.elasticMDPct) || hasVal(test.elasticCDPct))
+    $("elasticNote").textContent = staleBackend ? STALE_MSG : (hasVal(test.elasticMDPct) || hasVal(test.elasticCDPct))
       ? "Coefficients thermiques et élasticité préremplis depuis le test sélectionné."
       : "Aucune élasticité reçue pour ce test (non mesurée, ou Code.gs non redéployé) : élasticité à 0, saisir manuellement si besoin.";
     renderCalculation();
@@ -271,10 +289,15 @@
       const response = await jsonp(cfg.APPS_SCRIPT_URL);
       if (!response || !response.ok) throw new Error(response?.error || "Réponse invalide.");
       const server = response.tests || [];
+      staleBackend = server.length > 0 && !("elasticMDPct" in server[0]);
       const pending = historyData.filter(t => !server.some(x => x.testId === t.testId) && t._pending);
       historyData = [...pending, ...server];
       renderHistory();
       populateTestSelect();
+      if (staleBackend) {
+        $("historyCount").textContent = STALE_MSG;
+        $("elasticNote").textContent = STALE_MSG;
+      }
     } catch (err) {
       $("historyCount").textContent = "Erreur de connexion";
       $("historyBody").innerHTML = `<tr><td colspan="11" class="empty">${escapeHtml(err.message)}</td></tr>`;
@@ -362,6 +385,7 @@
   $("bleed").value = cfg.DEFAULT_BLEED_MM ?? 5;
   $("printerScale").value = cfg.DEFAULT_PRINTER_SCALE_PERCENT ?? 1;
   $("testIdPreview").textContent = "Généré à l'enregistrement";
+  updateAxisLabels();
   renderCalculation();
   refreshHistory();
 })();
