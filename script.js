@@ -48,6 +48,14 @@
     const orientation = $("testOrientation").value;
     const cd = orientation === "vertical" ? "largeur" : "longueur";
     const md = orientation === "vertical" ? "longueur" : "largeur";
+    const wAxis = orientation === "vertical" ? "CD" : "MD";
+    const hAxis = orientation === "vertical" ? "MD" : "CD";
+    const txt = a => a === "CD" ? "CD · en travers (largeur calandre)" : "MD · sens de déroulement";
+    const setBadge = (id, a) => { const el = $(id); el.textContent = txt(a); el.className = "axis-badge " + a.toLowerCase(); };
+    setBadge("badge_paperW", wAxis); setBadge("badge_afterW", wAxis);
+    setBadge("badge_paperH", hAxis); setBadge("badge_afterH", hAxis);
+    $("initW").textContent = Number.isFinite(pw) ? `· initiale : ${pw} cm` : "";
+    $("initH").textContent = Number.isFinite(ph) ? `· initiale : ${ph} cm` : "";
     $("axisHint").textContent = `La ${cd} papier traverse la calandre (sens transversal, CD) ; la ${md} papier avance dans le sens de déroulement (MD).`;
   }
 
