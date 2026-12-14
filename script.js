@@ -10,6 +10,8 @@
     return value === "" ? NaN : Number(value);
   };
   const fmt = (n, digits=2) => Number.isFinite(n) ? n.toFixed(digits) : "—";
+  const hasVal = v => v !== "" && v !== null && v !== undefined && Number.isFinite(Number(v));
+  const fmtPct = v => hasVal(v) ? pct(Number(v)) : "—";
   const pct = n => `${n >= 0 ? "+" : ""}${n.toFixed(2)} %`;
   const validPositive = n => Number.isFinite(n) && n > 0;
   const apiReady = () => cfg.APPS_SCRIPT_URL && cfg.APPS_SCRIPT_URL.startsWith("https://script.google.com/");
@@ -133,6 +135,18 @@
     return {sent:true};
   }
 
+  function addLocalTest(p) {
+    historyData = historyData.filter(t => t.testId !== p.testId);
+    historyData.unshift({
+      _pending:true, testId:p.testId, testDate:p.testDate, fabric:p.fabric, supplier:p.supplier, rollWidth:p.rollWidth,
+      orientation:p.orientation, thermalKMD:p.thermalKMD, thermalKCD:p.thermalKCD,
+      thermalVariationMD:p.thermalVariationMD, thermalVariationCD:p.thermalVariationCD,
+      elasticMDPct:p.elasticityMD.elongationPct ?? "", elasticCDPct:p.elasticityCD.elongationPct ?? "",
+      residualMDPct:p.elasticityMD.residualPct ?? "", residualCDPct:p.elasticityCD.residualPct ?? ""
+    });
+    populateTestSelect(); renderHistory();
+  }
+
   async function verifySaved(testId) {
     for (let i = 0; i < 3; i++) {
       await new Promise(r => setTimeout(r, 2500));
@@ -226,8 +240,11 @@
     $("calcKMD").value = Number(test.thermalKMD).toFixed(4);
     $("calcKCD").value = Number(test.thermalKCD).toFixed(4);
     $("calcOrientation").value = test.orientation || "vertical";
-    $("calcElMD").value = Number(test.elasticMDPct) > 0 ? Number(test.elasticMDPct).toFixed(2) : 0;
-    $("calcElCD").value = Number(test.elasticCDPct) > 0 ? Number(test.elasticCDPct).toFixed(2) : 0;
+    $("calcElMD").value = hasVal(test.elasticMDPct) ? Number(test.elasticMDPct).toFixed(2) : 0;
+    $("calcElCD").value = hasVal(test.elasticCDPct) ? Number(test.elasticCDPct).toFixed(2) : 0;
+    $("elasticNote").textContent = (hasVal(test.elasticMDPct) || hasVal(test.elasticCDPct))
+      ? "Coefficients thermiques et élasticité préremplis depuis le test sélectionné."
+      : "Aucune élasticité reçue pour ce test (non mesurée, ou Code.gs non redéployé) : élasticité à 0, saisir manuellement si besoin.";
     renderCalculation();
   }
 
@@ -246,19 +263,21 @@
 
   async function refreshHistory() {
     if (!apiReady()) {
-      $("historyBody").innerHTML = '<tr><td colspan="7" class="empty">Configure l’URL Apps Script dans config.js pour charger l’historique.</td></tr>';
+      $("historyBody").innerHTML = '<tr><td colspan="11" class="empty">Configure l’URL Apps Script dans config.js pour charger l’historique.</td></tr>';
       return;
     }
     $("historyCount").textContent = "Chargement…";
     try {
       const response = await jsonp(cfg.APPS_SCRIPT_URL);
       if (!response || !response.ok) throw new Error(response?.error || "Réponse invalide.");
-      historyData = response.tests || [];
+      const server = response.tests || [];
+      const pending = historyData.filter(t => !server.some(x => x.testId === t.testId) && t._pending);
+      historyData = [...pending, ...server];
       renderHistory();
       populateTestSelect();
     } catch (err) {
       $("historyCount").textContent = "Erreur de connexion";
-      $("historyBody").innerHTML = `<tr><td colspan="7" class="empty">${escapeHtml(err.message)}</td></tr>`;
+      $("historyBody").innerHTML = `<tr><td colspan="11" class="empty">${escapeHtml(err.message)}</td></tr>`;
     }
   }
 
@@ -275,7 +294,9 @@
       <td>${escapeHtml(t.fabric)}</td><td>${escapeHtml(t.supplier)}</td>
       <td>${fmt(Number(t.rollWidth),1)} cm</td>
       <td>${fmt(Number(t.thermalVariationMD))}%</td><td>${fmt(Number(t.thermalVariationCD))}%</td>
-    </tr>`).join("") : '<tr><td colspan="7" class="empty">Aucun résultat.</td></tr>';
+      <td>${fmtPct(t.elasticMDPct)}</td><td>${fmtPct(t.elasticCDPct)}</td>
+      <td>${fmtPct(t.residualMDPct)}</td><td>${fmtPct(t.residualCDPct)}</td>
+    </tr>`).join("") : '<tr><td colspan="11" class="empty">Aucun résultat.</td></tr>';
   }
 
   function populateTestSelect() {
@@ -289,7 +310,7 @@
   function switchView(viewId) {
     document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active",b.dataset.view===viewId));
     document.querySelectorAll(".view").forEach(v => v.classList.toggle("active",v.id===viewId));
-    if (viewId==="historyView") refreshHistory();
+    if (viewId==="historyView" || viewId==="calcView") refreshHistory();
   }
 
   function downloadCsv() {
@@ -309,6 +330,7 @@
       const payload = readTestForm();
       $("testIdPreview").textContent = payload.testId;
       await saveToSheet(payload);
+      addLocalTest(payload);
       setMessage("testMessage",`Envoi effectué pour ${payload.testId}. Vérification dans Google Sheets…`);
       const ok = await verifySaved(payload.testId);
       setMessage("testMessage", ok
@@ -341,4 +363,5 @@
   $("printerScale").value = cfg.DEFAULT_PRINTER_SCALE_PERCENT ?? 1;
   $("testIdPreview").textContent = "Généré à l'enregistrement";
   renderCalculation();
+  refreshHistory();
 })();
