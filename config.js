@@ -7,7 +7,7 @@
   il est public sur GitHub Pages.
 */
 window.DUO_CONFIG = {
-  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbz12FLmcsvtC3BLEBGX9yCVWXI33yjzT88TZ6Xtmt2Mt3svcTwCaQs-cKtmiD8YxYLS/exec",
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbw3gXSxhXgzEGyuSv1M8KW_N8Oay-0AB5hfu4vCJe09Nj8n2sYrZU_J1PheH7dyNt8a/exec",
   DEFAULT_BLEED_MM: 5,
   DEFAULT_PRINTER_SCALE_PERCENT: 1
 };
