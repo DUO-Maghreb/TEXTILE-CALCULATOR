@@ -37,16 +37,13 @@
 
   function calculateThermal() {
     const orientation = $("testOrientation").value;
-    const axes = orientationAxes(orientation);
     const pw = num("paperW"), ph = num("paperH"), aw = num("afterW"), ah = num("afterH");
     if (![pw,ph,aw,ah].every(validPositive)) {
       $("thermalMD").textContent = "—";
       $("thermalCD").textContent = "—";
       return null;
     }
-    const mdBefore = axisValue(axes.height === "MD" ? "MD":"CD", ph, pw);
-    const cdBefore = axisValue(axes.width === "CD" ? "CD":"MD", ph, pw);
-    // Map dimensions to physical axes explicitly.
+    // Correspondance explicite visuel -> axes physiques.
     const beforeMD = orientation === "vertical" ? ph : pw;
     const beforeCD = orientation === "vertical" ? pw : ph;
     const afterMD = orientation === "vertical" ? ah : aw;
@@ -136,6 +133,20 @@
     return {sent:true};
   }
 
+  async function verifySaved(testId) {
+    for (let i = 0; i < 3; i++) {
+      await new Promise(r => setTimeout(r, 2500));
+      try {
+        const res = await jsonp(cfg.APPS_SCRIPT_URL);
+        if (res && res.ok && (res.tests || []).some(t => t.testId === testId)) {
+          historyData = res.tests; populateTestSelect(); renderHistory();
+          return true;
+        }
+      } catch (e) { /* nouvel essai */ }
+    }
+    return false;
+  }
+
   function resetTest() {
     $("testForm").reset();
     $("testDate").value = new Date().toISOString().slice(0,10);
@@ -148,26 +159,35 @@
   function renderCalculation() {
     const frameW = num("frameW"), frameH = num("frameH");
     const kMD = num("calcKMD"), kCD = num("calcKCD");
+    const elMD = num("calcElMD"), elCD = num("calcElCD"), tension = num("tensionPct");
     const bleed = num("bleed"), scale = num("printerScale"), sewKMD = num("sewKMD"), sewKCD = num("sewKCD");
     const orientation = $("calcOrientation").value;
-    if (![frameW,frameH,kMD,kCD,bleed,scale,sewKMD,sewKCD].every(Number.isFinite) ||
+    if (![frameW,frameH,kMD,kCD,elMD,elCD,tension,bleed,scale,sewKMD,sewKCD].every(Number.isFinite) ||
         !validPositive(frameW) || !validPositive(frameH) || !validPositive(kMD) ||
-        !validPositive(kCD) || bleed < 0 || scale <= -100 || !validPositive(sewKMD) || !validPositive(sewKCD)) {
+        !validPositive(kCD) || elMD < 0 || elCD < 0 || tension < 0 || tension > 100 ||
+        bleed < 0 || scale <= -100 || !validPositive(sewKMD) || !validPositive(sewKCD)) {
       $("outW").textContent = $("outH").textContent = "—";
       $("outWPercent").textContent = $("outHPercent").textContent = "Paramètres à vérifier";
+      $("rollWarning").classList.add("hidden");
       lastCalculation = null;
       return;
     }
     const axes = orientationAxes(orientation);
     const kWidth = axisValue(axes.width,kMD,kCD);
     const kHeight = axisValue(axes.height,kMD,kCD);
+    const sewWidth = axisValue(axes.width,sewKMD,sewKCD);
+    const sewHeight = axisValue(axes.height,sewKMD,sewKCD);
+    // Coefficient de tension : le tissu est imprimé plus petit puis tendu au montage.
+    const kElMD = 1 + (elMD/100)*(tension/100);
+    const kElCD = 1 + (elCD/100)*(tension/100);
+    const elWidth = axisValue(axes.width,kElMD,kElCD);
+    const elHeight = axisValue(axes.height,kElMD,kElCD);
+    // Le fond perdu est une cible FINALE (tissu tendu) : intégré avant le calcul inverse.
     const finalTargetW = frameW + 2*(bleed/10);
     const finalTargetH = frameH + 2*(bleed/10);
     const printerFactor = 1 + scale/100;
-    const sewWidth = axisValue(axes.width,sewKMD,sewKCD);
-    const sewHeight = axisValue(axes.height,sewKMD,sewKCD);
-    const outW = finalTargetW / (kWidth * sewWidth * printerFactor);
-    const outH = finalTargetH / (kHeight * sewHeight * printerFactor);
+    const outW = finalTargetW / (kWidth * sewWidth * printerFactor * elWidth);
+    const outH = finalTargetH / (kHeight * sewHeight * printerFactor * elHeight);
     const correctionW = (outW/frameW - 1)*100;
     const correctionH = (outH/frameH - 1)*100;
     $("outW").textContent = `${outW.toFixed(2)} cm`;
@@ -175,15 +195,27 @@
     $("outWPercent").textContent = `Correction vs gorge : ${pct(correctionW)}`;
     $("outHPercent").textContent = `Correction vs gorge : ${pct(correctionH)}`;
     $("calcBreakdown").textContent =
-      `Cible finale largeur : ${finalTargetW.toFixed(2)} cm · cible finale hauteur : ${finalTargetH.toFixed(2)} cm. `+
-      `Largeur compensée avec l'axe ${axes.width} (K=${kWidth.toFixed(4)}), hauteur avec l'axe ${axes.height} (K=${kHeight.toFixed(4)}). `+
-      `Facteur imprimeur : ${printerFactor.toFixed(4)} · coefficient couture largeur (${axes.width}) : ${sewWidth.toFixed(4)} · coefficient couture hauteur (${axes.height}) : ${sewHeight.toFixed(4)}. `+
-      `L'élasticité manuelle n'est pas appliquée au calcul.`;
+      `Cible finale (tissu tendu, fond perdu inclus) : ${finalTargetW.toFixed(2)} × ${finalTargetH.toFixed(2)} cm. `+
+      `Largeur = axe ${axes.width}, hauteur = axe ${axes.height}. `+
+      `Thermique : ${kWidth.toFixed(4)} / ${kHeight.toFixed(4)} · couture : ${sewWidth.toFixed(4)} / ${sewHeight.toFixed(4)} · `+
+      `tension : ${elWidth.toFixed(4)} / ${elHeight.toFixed(4)} · imprimeur : ${printerFactor.toFixed(4)}. `+
+      `Formule : cible ÷ (thermique × couture × tension × imprimeur). `+
+      `Après l'agrandissement de l'imprimeur, le visuel mesurera ${(outW*printerFactor).toFixed(2)} × ${(outH*printerFactor).toFixed(2)} cm sur papier.`;
+    // Contrôle laize : la dimension transversale (CD) sur papier doit rentrer dans la bobine.
+    const test = historyData.find(t => t.testId === $("calcTestSelect").value);
+    const roll = test ? Number(test.rollWidth) : NaN;
+    const cdPaper = (axes.width === "CD" ? outW : outH) * printerFactor;
+    const rw = $("rollWarning");
+    if (validPositive(roll) && cdPaper > roll) {
+      rw.textContent = `Attention : la dimension transversale à imprimer (${cdPaper.toFixed(2)} cm) dépasse la laize de la bobine (${roll.toFixed(2)} cm). Changer l'orientation ou la bobine.`;
+      rw.classList.remove("hidden");
+    } else rw.classList.add("hidden");
     lastCalculation = {
       type:"calculation", calculationId:makeId(), createdAt:new Date().toISOString(),
       selectedTestId:$("calcTestSelect").value || "",
       orientation, frameWidth:frameW, frameHeight:frameH, bleedPerSideMm:bleed,
       printerScalePercent:scale, sewKMD, sewKCD, thermalKMD:kMD, thermalKCD:kCD,
+      elasticMDPct:elMD, elasticCDPct:elCD, tensionPct:tension,
       illustratorWidth:outW, illustratorHeight:outH,
       correctionWidthPercent:correctionW, correctionHeightPercent:correctionH,
       widthAxis:axes.width, heightAxis:axes.height
@@ -194,6 +226,8 @@
     $("calcKMD").value = Number(test.thermalKMD).toFixed(4);
     $("calcKCD").value = Number(test.thermalKCD).toFixed(4);
     $("calcOrientation").value = test.orientation || "vertical";
+    $("calcElMD").value = Number(test.elasticMDPct) > 0 ? Number(test.elasticMDPct).toFixed(2) : 0;
+    $("calcElCD").value = Number(test.elasticCDPct) > 0 ? Number(test.elasticCDPct).toFixed(2) : 0;
     renderCalculation();
   }
 
@@ -275,19 +309,23 @@
       const payload = readTestForm();
       $("testIdPreview").textContent = payload.testId;
       await saveToSheet(payload);
-      setMessage("testMessage",`Envoi effectué pour ${payload.testId}. Vérifie la ligne correspondante dans Google Sheets : le navigateur ne peut pas confirmer la réponse du serveur en mode d'envoi sécurisé.`);
+      setMessage("testMessage",`Envoi effectué pour ${payload.testId}. Vérification dans Google Sheets…`);
+      const ok = await verifySaved(payload.testId);
+      setMessage("testMessage", ok
+        ? `Test ${payload.testId} enregistré et confirmé dans Google Sheets.`
+        : `Envoi effectué pour ${payload.testId}, mais non confirmé. Vérifie la ligne dans Google Sheets.`, !ok);
     } catch(err) { setMessage("testMessage",err.message,true); }
   });
   $("resetTest").addEventListener("click",resetTest);
-  ["frameW","frameH","calcKMD","calcKCD","calcOrientation","bleed","printerScale","sewKMD","sewKCD"].forEach(id=>$(id).addEventListener("input",renderCalculation));
+  ["frameW","frameH","calcKMD","calcKCD","calcElMD","calcElCD","tensionPct","calcOrientation","bleed","printerScale","sewKMD","sewKCD"].forEach(id=>$(id).addEventListener("input",renderCalculation));
   $("calcTestSelect").addEventListener("change",()=>{
     const test=historyData.find(t=>t.testId===$("calcTestSelect").value);
-    if(test) loadTestIntoCalculator(test);
+    if(test) loadTestIntoCalculator(test); else renderCalculation();
   });
   $("copyCalc").addEventListener("click",()=>{
     if(!lastCalculation) return setMessage("calcMessage","Renseigne les paramètres du calcul.",true);
     const c=lastCalculation;
-    const text=`DUO TEXTILE CALCULATOR\nTest : ${c.selectedTestId}\nOrientation : ${c.orientation}\nCadre entre gorges : ${c.frameWidth} x ${c.frameHeight} cm\nFond perdu final : ${c.bleedPerSideMm} mm/côté\nDimensions Illustrator : ${c.illustratorWidth.toFixed(2)} x ${c.illustratorHeight.toFixed(2)} cm\nCorrections : largeur ${c.correctionWidthPercent.toFixed(2)} % / hauteur ${c.correctionHeightPercent.toFixed(2)} %`;
+    const text=`DUO TEXTILE CALCULATOR\nTest : ${c.selectedTestId}\nTension montage : ${c.tensionPct} % (élasticité MD ${c.elasticMDPct} % / CD ${c.elasticCDPct} %)\nOrientation : ${c.orientation}\nCadre entre gorges : ${c.frameWidth} x ${c.frameHeight} cm\nFond perdu final : ${c.bleedPerSideMm} mm/côté\nDimensions Illustrator : ${c.illustratorWidth.toFixed(2)} x ${c.illustratorHeight.toFixed(2)} cm\nCorrections : largeur ${c.correctionWidthPercent.toFixed(2)} % / hauteur ${c.correctionHeightPercent.toFixed(2)} %`;
     navigator.clipboard.writeText(text).then(()=>setMessage("calcMessage","Résultats copiés.")).catch(()=>setMessage("calcMessage","Copie non disponible dans ce navigateur.",true));
   });
   $("saveCalc").addEventListener("click",async()=>{
