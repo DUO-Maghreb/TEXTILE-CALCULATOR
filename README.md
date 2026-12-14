@@ -31,8 +31,7 @@ Important : ne pas publier une API d'écriture ouverte à tout le monde pour un 
 
 ### 3. Configurer l'application
 Dans `config.js`, remplacer :
-`COLLER_ICI_URL_WEB_APP_APPS_SCRIPT`
-par l'URL `/exec` du déploiement.
+`APPS_SCRIPT_URL` par l'URL `/exec` du déploiement.
 
 ### 4. Publier sur GitHub Pages
 1. Créer un dépôt GitHub, par exemple `duo-textile-calculator`.
@@ -63,15 +62,18 @@ Variation (%) = (K - 1) × 100.
 Allongement (%) = (dimension sous traction - dimension au repos) / dimension au repos × 100.
 Déformation résiduelle (%) = (dimension après relâchement - dimension au repos) / dimension au repos × 100.
 
-L'élasticité manuelle est stockée à titre descriptif. Elle n'est pas utilisée automatiquement pour dimensionner le fichier d'impression.
+L'élasticité manuelle est utilisée par le calculateur : le tissu est imprimé plus petit que la cible, puis tendu au montage.
 
 ### Calcul Illustrator
-Cible finale par axe = dimension entre gorges + 2 × fond perdu final par côté.
+Cible finale par axe = dimension entre gorges + 2 × fond perdu final par côté (tissu tendu, après tous les traitements).
+
+K tension (par axe) = 1 + allongement mesuré × tension appliquée au montage
+(tension appliquée = 100 % de l'allongement du test manuel par défaut, modifiable).
 
 Dimension Illustrator =
-cible finale / (K thermique × K couture × facteur imprimeur)
+cible finale / (K thermique × K couture × K tension × facteur imprimeur)
 
-Facteur imprimeur = 1 + pourcentage imprimeur / 100.
+Facteur imprimeur = 1 + pourcentage imprimeur / 100. Les dimensions « papier » du test thermique doivent être mesurées sur le papier déjà agrandi par l'imprimeur, de sorte que K thermique soit cohérent avec la formule.
 
 Deux coefficients de couture indépendants sont utilisés : `K couture MD` et `K couture CD`. Ils sont initialisés à `1.0000` (aucune correction supposée). Ils doivent être remplacés par des mesures validées si la couture modifie les dimensions utiles dans l'un ou l'autre sens.
 
@@ -79,7 +81,7 @@ Deux coefficients de couture indépendants sont utilisés : `K couture MD` et `K
 1. Le prototype utilise une marge finale cible de 5 mm par côté. La définition géométrique exacte de cette marge (bord textile / ligne de couture / limite utile du silicone) doit être confirmée avec l'atelier.
 2. Les coefficients couture MD et CD sont à 1 par défaut. Ils ne peuvent pas être considérés comme qualifiés sans mesures après couture dans les deux axes.
 3. Le test d'élasticité manuelle dépend de l'opérateur et ne remplace pas un essai sous force contrôlée.
-4. L'enregistrement navigateur utilise une requête sans lecture de réponse (contrainte CORS des Web Apps Apps Script). Après soumission, vérifier l'ajout dans Google Sheets.
+4. L'enregistrement navigateur utilise une requête sans lecture de réponse (contrainte CORS des Web Apps Apps Script). L'application relit ensuite l'historique pour confirmer l'enregistrement du test.
 5. Le code est un prototype de démarrage, pas une application sécurisée pour données sensibles. Ajouter une authentification et des contrôles d'accès avant déploiement interne à grande échelle.
 
 ## Essais recommandés
@@ -87,3 +89,6 @@ Deux coefficients de couture indépendants sont utilisés : `K couture MD` et `K
 - Tester plusieurs dimensions d'échantillons.
 - Comparer plusieurs bobines d'une même référence commerciale.
 - Effectuer un montage réel avant d'autoriser les coefficients pour la production.
+
+## Mise à jour d'un Google Sheet existant
+Recoller `Code.gs`, redéployer (nouvelle version), puis exécuter `setupSheets` : les colonnes `elasticMD_pct`, `elasticCD_pct`, `tension_pct` sont ajoutées à CALCULS sans effacer les données.
