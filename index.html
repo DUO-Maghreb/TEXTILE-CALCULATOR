@@ -103,7 +103,7 @@
               <div class="mini-result">Allongement CD : <strong id="elasticCD">—</strong><br>Déformation résiduelle : <strong id="residualCD">—</strong></div>
             </div>
           </div>
-          <p class="note">Le test manuel est indicatif : la force appliquée peut varier selon l'opérateur. L'élasticité n'est pas utilisée automatiquement pour réduire les dimensions d'impression.</p>
+          <p class="note">Le test manuel est indicatif : la force appliquée peut varier selon l'opérateur. L'élasticité est utilisée dans le calculateur SEG : le tissu est imprimé plus petit, puis tendu au montage jusqu'aux dimensions finales.</p>
         </div>
 
         <div class="form-actions">
@@ -136,7 +136,12 @@
           <label>Coefficient thermique MD<input id="calcKMD" type="number" step="0.0001" value="1"></label>
           <label>Coefficient thermique CD<input id="calcKCD" type="number" step="0.0001" value="1"></label>
         </div>
-        <p class="hint">Les coefficients sont préremplis depuis le test sélectionné. Tu peux les corriger uniquement si tu disposes d'une validation documentée.</p>
+        <div class="grid two">
+          <label>Allongement élasticité MD (%)<input id="calcElMD" type="number" min="0" step="0.01" value="0"></label>
+          <label>Allongement élasticité CD (%)<input id="calcElCD" type="number" min="0" step="0.01" value="0"></label>
+        </div>
+        <p class="hint">Les coefficients thermiques et l'élasticité sont préremplis depuis le test sélectionné. Tu peux les corriger uniquement si tu disposes d'une validation documentée.</p>
+        <p id="rollWarning" class="warning hidden"></p>
       </div>
       <div class="panel">
         <h3>Dimensions du cadre</h3>
@@ -152,8 +157,9 @@
           <label>Agrandissement imprimeur (%)<input id="printerScale" type="number" min="-99" step="0.1" value="1"></label>
           <label>Coefficient couture MD<input id="sewKMD" type="number" min="0.0001" step="0.0001" value="1"></label>
           <label>Coefficient couture CD<input id="sewKCD" type="number" min="0.0001" step="0.0001" value="1"></label>
+          <label>Tension au montage (% de l'allongement testé)<input id="tensionPct" type="number" min="0" max="100" step="1" value="100"></label>
         </div>
-        <p class="note">Les coefficients couture MD et CD sont initialisés à 1,0000 (aucune variation supposée). Ils doivent être remplacés par des valeurs issues d'essais de couture et de montage validés. Le fond perdu est une cible finale : il est intégré avant le calcul inverse, et non ajouté après impression.</p>
+        <p class="note">La tension au montage indique quelle part de l'allongement mesuré au test manuel est réellement appliquée sur le cadre (100 % = tissu tendu comme lors du test ; 0 % = élasticité ignorée). Les coefficients couture MD et CD sont initialisés à 1,0000 (aucune variation supposée). Ils doivent être remplacés par des valeurs issues d'essais de couture et de montage validés. Le fond perdu est une cible finale : il est intégré avant le calcul inverse, et non ajouté après impression.</p>
       </div>
       <div class="panel output-panel">
         <div class="panel-title-row"><div><p class="eyebrow">RÉSULTAT</p><h3>Dimensions à préparer sur Illustrator</h3></div><span class="tag green">En cm</span></div>
