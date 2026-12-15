@@ -134,3 +134,4 @@ td.meas{color:var(--green);font-variant-numeric:tabular-nums}
 /* Historique : colonnes Référence et Date compactes */
 #historyView th:nth-child(1),#historyView td:nth-child(1),
 #historyView th:nth-child(2),#historyView td:nth-child(2){width:1%;white-space:nowrap;padding-right:8px}
+.result-tile .axis-badge{display:inline-block;margin-left:6px;vertical-align:middle;font-size:10px;font-weight:700;padding:3px 9px}.result-tile .axis-badge:empty{display:none}.results-grid.big .result-tile .axis-badge.cd{background:var(--orange-light);color:#8a2f0c}.results-grid.big .result-tile .axis-badge.md{background:var(--neon);color:var(--deep)}.result-tile small+small{margin-top:2px}
