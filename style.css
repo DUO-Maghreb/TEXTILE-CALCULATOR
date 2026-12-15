@@ -122,3 +122,12 @@ footer{display:flex;justify-content:space-between;gap:15px;border-top:1px solid 
 @media print{.topbar,.tabs,.form-actions,footer{display:none}body{background:#fff}.panel{box-shadow:none;border:1px solid #ccc}}
 .grid+.grid,.grid+.hint{margin-top:14px}.panel>.grid{margin-top:12px}
 input[readonly]{background:var(--grey);color:var(--green);border-color:#e3e6e0;cursor:not-allowed;font-weight:600}input[readonly]:focus{box-shadow:none;border-color:#e3e6e0}
+
+.edit-banner{display:flex;justify-content:space-between;align-items:center;gap:14px;background:var(--orange-light);color:#7a2c0e;padding:12px 16px;border-radius:14px;margin-bottom:16px;font-weight:500;font-size:13px}
+.edit-banner .button{padding:9px 14px;font-size:12px;white-space:nowrap}
+.row-actions{display:flex;gap:6px}
+.mini-btn{border:0;border-radius:8px;padding:6px 11px;font:600 11px 'Inter';cursor:pointer;background:var(--mist);color:var(--deep)}
+.mini-btn:hover{background:#c9d2bb}
+.mini-btn.danger{background:var(--orange-light);color:#8a2f0c}
+.mini-btn.danger:hover{background:var(--orange-mid)}
+td.meas{color:var(--green);font-variant-numeric:tabular-nums}
