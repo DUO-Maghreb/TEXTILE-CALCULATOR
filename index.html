@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#293a34">
   <title>DUO Textile Calculator</title>
   <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <header class="topbar">
@@ -25,7 +25,7 @@
         <h1>Textile Calculator</h1>
         <p class="muted">Qualification des bobines et calcul des dimensions de visuels.</p>
       </div>
-      <div class="hero-chip">Version 1.0 · Prototype</div>
+      <div class="hero-chip" id="appVersion">Version 1.2 · script non chargé</div>
     </section>
 
     <nav class="tabs" aria-label="Navigation principale">
@@ -163,8 +163,8 @@
       <div class="panel output-panel">
         <div class="panel-title-row"><div><p class="eyebrow">RÉSULTAT</p><h3>Dimensions à préparer sur Illustrator</h3></div><span class="tag green">En cm</span></div>
         <div class="results-grid big">
-          <div class="result-tile"><span>Largeur Illustrator</span><strong id="outW">—</strong><small id="outWPercent">Correction : —</small></div>
-          <div class="result-tile"><span>Hauteur Illustrator</span><strong id="outH">—</strong><small id="outHPercent">Correction : —</small></div>
+          <div class="result-tile"><span>Largeur Illustrator <b class="axis-badge" id="outWAxis"></b></span><strong id="outW">—</strong><small id="outWPercent">Correction : —</small><small id="outWCoef"></small></div>
+          <div class="result-tile"><span>Hauteur Illustrator <b class="axis-badge" id="outHAxis"></b></span><strong id="outH">—</strong><small id="outHPercent">Correction : —</small><small id="outHCoef"></small></div>
         </div>
         <div class="calc-breakdown" id="calcBreakdown">Renseigne les paramètres pour afficher le calcul.</div>
         <div class="form-actions">
@@ -201,7 +201,7 @@
       <span>Prototype interne — valider chaque nouveau lot par un montage réel.</span>
     </footer>
   </main>
-  <script src="config.js?v=3"></script>
-  <script src="script.js?v=3"></script>
+  <script src="config.js?v=4"></script>
+  <script src="script.js?v=4"></script>
 </body>
 </html>
