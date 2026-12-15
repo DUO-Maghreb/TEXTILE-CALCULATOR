@@ -67,19 +67,18 @@ L'élasticité manuelle est utilisée par le calculateur : le tissu est imprimé
 ### Calcul Illustrator
 Cible finale par axe = dimension entre gorges + 2 × fond perdu final par côté (tissu tendu, après tous les traitements).
 
-K tension (par axe) = 1 + allongement mesuré × tension appliquée au montage
-(tension appliquée = 100 % de l'allongement du test manuel par défaut, modifiable).
+K élasticité (par axe) = 1 + allongement mesuré au test manuel / 100
 
-Dimension Illustrator =
-cible finale / (K thermique × K couture × K tension × facteur imprimeur)
+Dimension Illustrator = cible finale / (K thermique × K élasticité)
 
-Facteur imprimeur = 1 + pourcentage imprimeur / 100. Les dimensions « papier » du test thermique doivent être mesurées sur le papier déjà agrandi par l'imprimeur, de sorte que K thermique soit cohérent avec la formule.
+Le calculateur n'utilise plus de réglage d'agrandissement imprimeur, de coefficient de couture ni de tension de montage : seul le fond perdu (5 mm par défaut) est modifiable. Les coefficients thermiques et l'élasticité viennent uniquement du test sélectionné et ne sont pas modifiables.
 
-Deux coefficients de couture indépendants sont utilisés : `K couture MD` et `K couture CD`. Ils sont initialisés à `1.0000` (aucune correction supposée). Ils doivent être remplacés par des mesures validées si la couture modifie les dimensions utiles dans l'un ou l'autre sens.
+## Historique : modifier / supprimer
+Chaque ligne de l'historique propose « Modifier » (recharge le test dans le formulaire, puis « Mettre à jour le test ») et « Supprimer » (supprime la ligne dans l'onglet TESTS). Ces actions nécessitent le redéploiement de `Code.gs` (nouvelle version).
 
 ## Limites à valider avant production
 1. Le prototype utilise une marge finale cible de 5 mm par côté. La définition géométrique exacte de cette marge (bord textile / ligne de couture / limite utile du silicone) doit être confirmée avec l'atelier.
-2. Les coefficients couture MD et CD sont à 1 par défaut. Ils ne peuvent pas être considérés comme qualifiés sans mesures après couture dans les deux axes.
+2. Le calculateur ne corrige ni la couture ni l'agrandissement de l'imprimeur : le test thermique doit être mesuré dans les mêmes conditions que la production (voir la note du livrable).
 3. Le test d'élasticité manuelle dépend de l'opérateur et ne remplace pas un essai sous force contrôlée.
 4. L'enregistrement navigateur utilise une requête sans lecture de réponse (contrainte CORS des Web Apps Apps Script). L'application relit ensuite l'historique pour confirmer l'enregistrement du test.
 5. Le code est un prototype de démarrage, pas une application sécurisée pour données sensibles. Ajouter une authentification et des contrôles d'accès avant déploiement interne à grande échelle.
