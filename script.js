@@ -290,11 +290,21 @@
     $("frameAxisHint").textContent = `La ${o === "vertical" ? "largeur" : "hauteur"} du cadre traverse la bobine (sens transversal, CD) ; la ${o === "vertical" ? "hauteur" : "largeur"} avance dans le sens de déroulement (MD).`;
   }
 
+  function setResultAxes(wAxis, hAxis) {
+    const txt = a => a === "CD" ? "CD · en travers" : "MD · sens de déroulement";
+    [["outWAxis",wAxis],["outHAxis",hAxis]].forEach(([id,a]) => {
+      const el = $(id);
+      el.textContent = a ? txt(a) : "";
+      el.className = "axis-badge" + (a ? " " + a.toLowerCase() : "");
+    });
+  }
+
   function renderCalculation() {
     updateFrameAxisLabels();
     if (!$("calcTestSelect").value) {
       $("outW").textContent = $("outH").textContent = "—";
       $("outWPercent").textContent = $("outHPercent").textContent = "Choisir un test enregistré";
+      $("outWCoef").textContent = $("outHCoef").textContent = ""; setResultAxes(null,null);
       $("calcBreakdown").textContent = "Choisis d'abord un test de bobine : ses coefficients thermiques et son élasticité sont nécessaires au calcul.";
       $("rollWarning").classList.add("hidden");
       lastCalculation = null;
@@ -310,6 +320,7 @@
         !validPositive(kCD) || elMD < 0 || elCD < 0 || bleed < 0) {
       $("outW").textContent = $("outH").textContent = "—";
       $("outWPercent").textContent = $("outHPercent").textContent = "Paramètres à vérifier";
+      $("outWCoef").textContent = $("outHCoef").textContent = ""; setResultAxes(null,null);
       $("rollWarning").classList.add("hidden");
       lastCalculation = null;
       return;
@@ -327,10 +338,14 @@
     const outH = finalTargetH / (kHeight * elHeight);
     const correctionW = (outW/frameW - 1)*100;
     const correctionH = (outH/frameH - 1)*100;
+    const coefW = outW/frameW, coefH = outH/frameH;
     $("outW").textContent = `${outW.toFixed(2)} cm`;
     $("outH").textContent = `${outH.toFixed(2)} cm`;
     $("outWPercent").textContent = `Correction vs gorge : ${pct(correctionW)}`;
     $("outHPercent").textContent = `Correction vs gorge : ${pct(correctionH)}`;
+    $("outWCoef").textContent = `Coefficient de correction : ${coefW.toFixed(4)}`;
+    $("outHCoef").textContent = `Coefficient de correction : ${coefH.toFixed(4)}`;
+    setResultAxes(axes.width, axes.height);
     $("calcBreakdown").textContent =
       `Cible finale (tissu tendu, fond perdu inclus) : ${finalTargetW.toFixed(2)} × ${finalTargetH.toFixed(2)} cm. `+
       `Largeur = axe ${axes.width}, hauteur = axe ${axes.height}. `+
@@ -353,6 +368,7 @@
       elasticMDPct:elMD, elasticCDPct:elCD, tensionPct:100,
       illustratorWidth:outW, illustratorHeight:outH,
       correctionWidthPercent:correctionW, correctionHeightPercent:correctionH,
+      correctionWidthCoef:coefW, correctionHeightCoef:coefH,
       widthAxis:axes.width, heightAxis:axes.height
     };
   }
@@ -494,7 +510,7 @@
   $("copyCalc").addEventListener("click",()=>{
     if(!lastCalculation) return setMessage("calcMessage","Renseigne les paramètres du calcul.",true);
     const c=lastCalculation;
-    const text=`DUO TEXTILE CALCULATOR\nTest : ${c.selectedTestId}\nCoefficients thermiques : MD ${Number(c.thermalKMD).toFixed(4)} / CD ${Number(c.thermalKCD).toFixed(4)}\nÉlasticité : MD ${c.elasticMDPct} % / CD ${c.elasticCDPct} %\nOrientation : ${c.orientation}\nCadre entre gorges : ${c.frameWidth} x ${c.frameHeight} cm\nFond perdu final : ${c.bleedPerSideMm} mm/côté\nDimensions Illustrator : ${c.illustratorWidth.toFixed(2)} x ${c.illustratorHeight.toFixed(2)} cm\nCorrections : largeur ${c.correctionWidthPercent.toFixed(2)} % / hauteur ${c.correctionHeightPercent.toFixed(2)} %`;
+    const text=`DUO TEXTILE CALCULATOR\nTest : ${c.selectedTestId}\nCoefficients thermiques : MD ${Number(c.thermalKMD).toFixed(4)} / CD ${Number(c.thermalKCD).toFixed(4)}\nÉlasticité : MD ${c.elasticMDPct} % / CD ${c.elasticCDPct} %\nOrientation : ${c.orientation}\nCadre entre gorges : ${c.frameWidth} x ${c.frameHeight} cm\nFond perdu final : ${c.bleedPerSideMm} mm/côté\nDimensions Illustrator : ${c.illustratorWidth.toFixed(2)} x ${c.illustratorHeight.toFixed(2)} cm\nAxes : largeur = ${c.widthAxis} / hauteur = ${c.heightAxis}\nCorrections : largeur ${c.correctionWidthPercent.toFixed(2)} % (coef. ${c.correctionWidthCoef.toFixed(4)}) / hauteur ${c.correctionHeightPercent.toFixed(2)} % (coef. ${c.correctionHeightCoef.toFixed(4)})`;
     navigator.clipboard.writeText(text).then(()=>setMessage("calcMessage","Résultats copiés.")).catch(()=>setMessage("calcMessage","Copie non disponible dans ce navigateur.",true));
   });
   $("saveCalc").addEventListener("click",async()=>{
@@ -508,6 +524,7 @@
   $("testDate").value = new Date().toISOString().slice(0,10);
   $("bleed").value = cfg.DEFAULT_BLEED_MM ?? 5;
   $("testIdPreview").textContent = "Généré à l'enregistrement";
+  $("appVersion").textContent = "Version 1.2 · Prototype";
   updateAxisLabels();
   renderCalculation();
   refreshHistory();
