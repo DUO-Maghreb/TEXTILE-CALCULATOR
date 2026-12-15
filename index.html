@@ -36,6 +36,7 @@
 
     <section id="testView" class="view active">
       <form id="testForm">
+        <div id="editBanner" class="edit-banner hidden"><span>✏️ Modification du test <strong id="editId"></strong> — les valeurs enregistrées sont rechargées ci-dessous.</span><button type="button" class="button secondary" id="cancelEdit">Annuler la modification</button></div>
         <div class="section-heading">
           <div><p class="eyebrow">01 / QUALIFICATION</p><h2>Nouveau test de bobine</h2></div>
           <span class="tag">Test thermique + élasticité</span>
@@ -111,7 +112,7 @@
 
         <div class="form-actions">
           <button type="button" class="button secondary" id="resetTest">Effacer</button>
-          <button type="submit" class="button primary">Enregistrer le test</button>
+          <button type="submit" class="button primary" id="submitTest">Enregistrer le test</button>
         </div>
         <div id="testMessage" class="message" role="status"></div>
       </form>
@@ -153,15 +154,11 @@
         <p class="hint" id="frameAxisHint"></p>
       </div>
       <div class="panel">
-        <h3>Paramètres d'impression et SEG</h3>
-        <div class="grid three">
+        <h3>Fond perdu</h3>
+        <div class="grid two">
           <label>Fond perdu final par côté (mm)<input id="bleed" type="number" min="0" step="0.1" value="5"></label>
-          <label>Agrandissement imprimeur (%)<input id="printerScale" type="number" min="-99" step="0.1" value="1"></label>
-          <label>Coefficient couture MD<input id="sewKMD" type="number" min="0.0001" step="0.0001" value="1"></label>
-          <label>Coefficient couture CD<input id="sewKCD" type="number" min="0.0001" step="0.0001" value="1"></label>
-          <label>Tension au montage (% de l'allongement testé)<input id="tensionPct" type="number" min="0" max="100" step="1" value="100"></label>
         </div>
-        <p class="note">La tension au montage indique quelle part de l'allongement mesuré au test manuel est réellement appliquée sur le cadre (100 % = tissu tendu comme lors du test ; 0 % = élasticité ignorée). Les coefficients couture MD et CD sont initialisés à 1,0000 (aucune variation supposée). Ils doivent être remplacés par des valeurs issues d'essais de couture et de montage validés. Le fond perdu est une cible finale : il est intégré avant le calcul inverse, et non ajouté après impression.</p>
+        <p class="note">Le fond perdu est une cible finale : il est intégré à la dimension du cadre avant le calcul inverse (cadre + 2 × fond perdu), puis compensé par les coefficients du test. Il n'est donc pas ajouté après l'impression.</p>
       </div>
       <div class="panel output-panel">
         <div class="panel-title-row"><div><p class="eyebrow">RÉSULTAT</p><h3>Dimensions à préparer sur Illustrator</h3></div><span class="tag green">En cm</span></div>
@@ -188,10 +185,12 @@
           <input id="historySearch" placeholder="Rechercher tissu, fournisseur ou référence...">
           <span id="historyCount" class="hint">Historique non chargé</span>
         </div>
+        <p class="hint">Mesures d'élasticité affichées dans l'ordre : repos / traction / relâchement (cm).</p>
+        <div id="historyMessage" class="message" role="status"></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Référence</th><th>Date</th><th>Tissu</th><th>Fournisseur</th><th>Laize</th><th>Thermique MD</th><th>Thermique CD</th><th>Élasticité MD</th><th>Élasticité CD</th><th>Résiduelle MD</th><th>Résiduelle CD</th></tr></thead>
-            <tbody id="historyBody"><tr><td colspan="11" class="empty">Connecte Google Sheets pour charger l'historique.</td></tr></tbody>
+            <thead><tr><th>Référence</th><th>Date</th><th>Tissu</th><th>Fournisseur</th><th>Laize</th><th>Thermique MD</th><th>Thermique CD</th><th title="repos / traction / relâchement">Mesures MD (cm)</th><th>Allong. MD</th><th>Résid. MD</th><th title="repos / traction / relâchement">Mesures CD (cm)</th><th>Allong. CD</th><th>Résid. CD</th><th>Actions</th></tr></thead>
+            <tbody id="historyBody"><tr><td colspan="14" class="empty">Connecte Google Sheets pour charger l'historique.</td></tr></tbody>
           </table>
         </div>
       </div>
