@@ -196,7 +196,29 @@
     updateAxisLabels();
   }
 
+  function updateFrameAxisLabels() {
+    const fw = num("frameW"), fh = num("frameH");
+    const opts = $("calcOrientation").options;
+    const f = v => Number.isFinite(v) ? ` (${v} cm)` : "";
+    opts[0].textContent = `La largeur du cadre${f(fw)}`;
+    opts[1].textContent = `La hauteur du cadre${f(fh)}`;
+    const o = $("calcOrientation").value;
+    const wAxis = o === "vertical" ? "CD" : "MD", hAxis = o === "vertical" ? "MD" : "CD";
+    const txt = a => a === "CD" ? "CD · en travers (laize)" : "MD · sens de déroulement";
+    [["badge_frameW",wAxis],["badge_frameH",hAxis]].forEach(([id,a]) => { const el=$(id); el.textContent=txt(a); el.className="axis-badge "+a.toLowerCase(); });
+    $("frameAxisHint").textContent = `La ${o === "vertical" ? "largeur" : "hauteur"} du cadre traverse la bobine (sens transversal, CD) ; la ${o === "vertical" ? "hauteur" : "largeur"} avance dans le sens de déroulement (MD).`;
+  }
+
   function renderCalculation() {
+    updateFrameAxisLabels();
+    if (!$("calcTestSelect").value) {
+      $("outW").textContent = $("outH").textContent = "—";
+      $("outWPercent").textContent = $("outHPercent").textContent = "Choisir un test enregistré";
+      $("calcBreakdown").textContent = "Choisis d'abord un test de bobine : ses coefficients thermiques et son élasticité sont nécessaires au calcul.";
+      $("rollWarning").classList.add("hidden");
+      lastCalculation = null;
+      return;
+    }
     const frameW = num("frameW"), frameH = num("frameH");
     const kMD = num("calcKMD"), kCD = num("calcKCD");
     const elMD = num("calcElMD"), elCD = num("calcElCD"), tension = num("tensionPct");
@@ -265,12 +287,11 @@
   function loadTestIntoCalculator(test) {
     $("calcKMD").value = Number(test.thermalKMD).toFixed(4);
     $("calcKCD").value = Number(test.thermalKCD).toFixed(4);
-    $("calcOrientation").value = test.orientation || "vertical";
     $("calcElMD").value = hasVal(test.elasticMDPct) ? Number(test.elasticMDPct).toFixed(2) : 0;
     $("calcElCD").value = hasVal(test.elasticCDPct) ? Number(test.elasticCDPct).toFixed(2) : 0;
     $("elasticNote").textContent = staleBackend ? STALE_MSG : (hasVal(test.elasticMDPct) || hasVal(test.elasticCDPct))
-      ? "Coefficients thermiques et élasticité préremplis depuis le test sélectionné."
-      : "Aucune élasticité reçue pour ce test (non mesurée, ou Code.gs non redéployé) : élasticité à 0, saisir manuellement si besoin.";
+      ? "🔒 Valeurs issues du test sélectionné, non modifiables."
+      : "🔒 Aucune élasticité enregistrée pour ce test (non mesurée) : élasticité à 0. Refaire le test pour l'inclure.";
     renderCalculation();
   }
 
@@ -370,10 +391,14 @@
     } catch(err) { setMessage("testMessage",err.message,true); }
   });
   $("resetTest").addEventListener("click",resetTest);
-  ["frameW","frameH","calcKMD","calcKCD","calcElMD","calcElCD","tensionPct","calcOrientation","bleed","printerScale","sewKMD","sewKCD"].forEach(id=>$(id).addEventListener("input",renderCalculation));
+  ["frameW","frameH","tensionPct","calcOrientation","bleed","printerScale","sewKMD","sewKCD"].forEach(id=>$(id).addEventListener("input",renderCalculation));
   $("calcTestSelect").addEventListener("change",()=>{
     const test=historyData.find(t=>t.testId===$("calcTestSelect").value);
-    if(test) loadTestIntoCalculator(test); else renderCalculation();
+    if(test) loadTestIntoCalculator(test);
+    else {
+      $("calcKMD").value = 1; $("calcKCD").value = 1; $("calcElMD").value = 0; $("calcElCD").value = 0;
+      renderCalculation();
+    }
   });
   $("copyCalc").addEventListener("click",()=>{
     if(!lastCalculation) return setMessage("calcMessage","Renseigne les paramètres du calcul.",true);
