@@ -131,3 +131,6 @@ input[readonly]{background:var(--grey);color:var(--green);border-color:#e3e6e0;c
 .mini-btn.danger{background:var(--orange-light);color:#8a2f0c}
 .mini-btn.danger:hover{background:var(--orange-mid)}
 td.meas{color:var(--green);font-variant-numeric:tabular-nums}
+/* Historique : colonnes Référence et Date compactes */
+#historyView th:nth-child(1),#historyView td:nth-child(1),
+#historyView th:nth-child(2),#historyView td:nth-child(2){width:1%;white-space:nowrap;padding-right:8px}
