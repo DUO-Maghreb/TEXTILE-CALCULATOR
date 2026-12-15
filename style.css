@@ -121,3 +121,4 @@ footer{display:flex;justify-content:space-between;gap:15px;border-top:1px solid 
 @media(max-width:600px){.container{padding:26px 14px}.hero h1{font-size:34px}.grid.two,.grid.four,.results-grid{grid-template-columns:1fr}.tabs{overflow:auto}.tab{white-space:nowrap;padding:10px 14px}.panel{padding:18px}.section-heading h2{font-size:21px}.history-tools,footer{align-items:flex-start;flex-direction:column}.top-meta{display:none}.brand-logo{height:28px}.brand-name{display:none}.brand-sep{display:none}.results-grid.big .result-tile strong{font-size:36px}}
 @media print{.topbar,.tabs,.form-actions,footer{display:none}body{background:#fff}.panel{box-shadow:none;border:1px solid #ccc}}
 .grid+.grid,.grid+.hint{margin-top:14px}.panel>.grid{margin-top:12px}
+input[readonly]{background:var(--grey);color:var(--green);border-color:#e3e6e0;cursor:not-allowed;font-weight:600}input[readonly]:focus{box-shadow:none;border-color:#e3e6e0}
