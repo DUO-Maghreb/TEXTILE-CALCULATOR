@@ -5,7 +5,10 @@
   let historyData = [];
   let lastCalculation = null;
   let staleBackend = false;
-  const STALE_MSG = "⚠ Le déploiement Apps Script est une ancienne version : l'élasticité n'est pas renvoyée. Redéployer Code.gs (Déployer > Gérer les déploiements > Modifier > Nouvelle version).";
+  let editingTest = null;            // {testId, createdAt} en mode modification
+  const pendingUpserts = new Map();  // enregistrements locaux en attente de confirmation serveur
+  const pendingDeletes = new Set();  // tests supprimés localement en attente de confirmation
+  const STALE_MSG = "⚠ Le déploiement Apps Script est une ancienne version (modification, suppression et élasticité indisponibles). Redéployer Code.gs (Déployer > Gérer les déploiements > Modifier > Nouvelle version).";
 
   const num = id => {
     const value = $(id).value.trim();
@@ -134,9 +137,11 @@
     if ((elasticityMD.rest && !validPositive(elasticityMD.pull)) || (elasticityCD.rest && !validPositive(elasticityCD.pull))) {
       throw new Error("Pour chaque axe du test d'élasticité commencé, renseigne une dimension au repos et une dimension sous traction.");
     }
+    const editing = editingTest;
+    const stamp = new Date();
     return {
-      type:"test",
-      testId:makeId(),
+      type: editing ? "test_update" : "test",
+      testId: editing ? editing.testId : makeId(),
       fabric, supplier, rollWidth, testDate:date,
       calenderSetting:$("calenderSetting").value.trim(),
       orientation:thermal.orientation,
@@ -147,7 +152,8 @@
       thermalKMD:thermal.kMD, thermalKCD:thermal.kCD,
       thermalVariationMD:thermal.variationMD, thermalVariationCD:thermal.variationCD,
       elasticityMD, elasticityCD,
-      createdAt:new Date().toISOString()
+      createdAt: editing ? editing.createdAt : stamp.toISOString(),
+      updatedAt: editing ? `${stamp.toISOString().slice(0,19).replace("T"," ")} [${stamp.getTime()}]` : ""
     };
   }
 
@@ -160,25 +166,55 @@
     return {sent:true};
   }
 
-  function addLocalTest(p) {
-    historyData = historyData.filter(t => t.testId !== p.testId);
-    historyData.unshift({
-      _pending:true, testId:p.testId, testDate:p.testDate, fabric:p.fabric, supplier:p.supplier, rollWidth:p.rollWidth,
-      orientation:p.orientation, thermalKMD:p.thermalKMD, thermalKCD:p.thermalKCD,
+  function payloadToRecord(p) {
+    const md = p.elasticityMD || {}, cd = p.elasticityCD || {};
+    return {
+      testId:p.testId, testDate:p.testDate, fabric:p.fabric, supplier:p.supplier, rollWidth:p.rollWidth,
+      calenderSetting:p.calenderSetting, orientation:p.orientation,
+      paperWidth:p.paperWidth, paperLength:p.paperLength, afterWidth:p.afterWidth, afterLength:p.afterLength,
+      thermalKMD:p.thermalKMD, thermalKCD:p.thermalKCD,
       thermalVariationMD:p.thermalVariationMD, thermalVariationCD:p.thermalVariationCD,
-      elasticMDPct:p.elasticityMD.elongationPct ?? "", elasticCDPct:p.elasticityCD.elongationPct ?? "",
-      residualMDPct:p.elasticityMD.residualPct ?? "", residualCDPct:p.elasticityCD.residualPct ?? ""
-    });
-    populateTestSelect(); renderHistory();
+      elasticMDRest:md.rest ?? "", elasticMDPull:md.pull ?? "", elasticMDRelease:md.release ?? "",
+      elasticMDPct:md.elongationPct ?? "", residualMDPct:md.residualPct ?? "",
+      elasticCDRest:cd.rest ?? "", elasticCDPull:cd.pull ?? "", elasticCDRelease:cd.release ?? "",
+      elasticCDPct:cd.elongationPct ?? "", residualCDPct:cd.residualPct ?? "",
+      createdAt:p.createdAt, updatedAt:p.updatedAt || ""
+    };
   }
 
-  async function verifySaved(testId) {
-    for (let i = 0; i < 3; i++) {
+  function upsertLocal(p) {
+    const rec = payloadToRecord(p);
+    pendingUpserts.set(rec.testId, rec);
+    const i = historyData.findIndex(t => t.testId === rec.testId);
+    if (i >= 0) historyData[i] = rec; else historyData.unshift(rec);
+    populateTestSelect(); renderHistory();
+    if ($("calcTestSelect").value === rec.testId) loadTestIntoCalculator(rec);
+  }
+
+  // Fusionne la réponse serveur avec les modifications locales encore non confirmées.
+  function mergeServer(server) {
+    [...pendingDeletes].forEach(id => { if (!server.some(t => t.testId === id)) pendingDeletes.delete(id); });
+    const out = [];
+    server.forEach(t => {
+      if (pendingDeletes.has(t.testId)) return;
+      const loc = pendingUpserts.get(t.testId);
+      if (loc) {
+        if (!loc.updatedAt || String(t.updatedAt || "") === loc.updatedAt) pendingUpserts.delete(t.testId);
+        else { out.push(loc); return; }
+      }
+      out.push(t);
+    });
+    [...pendingUpserts.values()].reverse().forEach(loc => { if (!server.some(t => t.testId === loc.testId)) out.unshift(loc); });
+    return out;
+  }
+
+  async function pollServer(check) {
+    for (let i = 0; i < 4; i++) {
       await new Promise(r => setTimeout(r, 2500));
       try {
         const res = await jsonp(cfg.APPS_SCRIPT_URL);
-        if (res && res.ok && (res.tests || []).some(t => t.testId === testId)) {
-          historyData = res.tests; populateTestSelect(); renderHistory();
+        if (res && res.ok && check(res.tests || [])) {
+          historyData = mergeServer(res.tests || []); populateTestSelect(); renderHistory();
           return true;
         }
       } catch (e) { /* nouvel essai */ }
@@ -186,8 +222,53 @@
     return false;
   }
 
+  function enterEditMode(t) {
+    const set = (id, v) => { $(id).value = (v === null || v === undefined) ? "" : v; };
+    set("fabric",t.fabric); set("supplier",t.supplier); set("rollWidth",t.rollWidth); set("testDate",t.testDate);
+    set("calenderSetting",t.calenderSetting); set("testOrientation",t.orientation || "vertical");
+    set("paperW",t.paperWidth); set("paperH",t.paperLength); set("afterW",t.afterWidth); set("afterH",t.afterLength);
+    set("restMD",t.elasticMDRest); set("pullMD",t.elasticMDPull); set("releaseMD",t.elasticMDRelease);
+    set("restCD",t.elasticCDRest); set("pullCD",t.elasticCDPull); set("releaseCD",t.elasticCDRelease);
+    editingTest = { testId:t.testId, createdAt:t.createdAt || new Date().toISOString() };
+    $("editId").textContent = t.testId;
+    $("editBanner").classList.remove("hidden");
+    $("testIdPreview").textContent = t.testId;
+    $("submitTest").textContent = "Mettre à jour le test";
+    setMessage("testMessage","");
+    calculateThermal(); calculateElastic("MD"); calculateElastic("CD");
+  }
+
+  function startEdit(id) {
+    const t = historyData.find(x => x.testId === id);
+    if (!t) return;
+    if (staleBackend || t.paperWidth === undefined) return setMessage("historyMessage", STALE_MSG, true);
+    switchView("testView");
+    enterEditMode(t);
+    window.scrollTo({top:0, behavior:"smooth"});
+  }
+
+  async function deleteTest(id) {
+    const t = historyData.find(x => x.testId === id);
+    if (!t) return;
+    if (!confirm(`Supprimer définitivement le test ${t.testId} (${t.fabric} · ${t.supplier}) ?\nCette action supprime aussi la ligne dans Google Sheets.`)) return;
+    try {
+      await saveToSheet({type:"test_delete", testId:id});
+    } catch (err) { return setMessage("historyMessage", err.message, true); }
+    pendingUpserts.delete(id); pendingDeletes.add(id);
+    historyData = historyData.filter(x => x.testId !== id);
+    if (editingTest && editingTest.testId === id) resetTest();
+    if ($("calcTestSelect").value === id) { $("calcTestSelect").value = ""; $("calcTestSelect").dispatchEvent(new Event("change")); }
+    populateTestSelect(); renderHistory();
+    setMessage("historyMessage", `Suppression envoyée pour ${id}. Vérification…`);
+    const ok = await pollServer(tests => !tests.some(x => x.testId === id));
+    setMessage("historyMessage", ok ? `Test ${id} supprimé.` : `Suppression envoyée pour ${id}, mais non confirmée. Vérifie l'onglet TESTS dans Google Sheets.`, !ok);
+  }
+
   function resetTest() {
     $("testForm").reset();
+    editingTest = null;
+    $("editBanner").classList.add("hidden");
+    $("submitTest").textContent = "Enregistrer le test";
     $("testDate").value = new Date().toISOString().slice(0,10);
     ["thermalMD","thermalCD","elasticMD","elasticCD","residualMD","residualCD"].forEach(id => $(id).textContent="—");
     $("laizeWarning").classList.add("hidden");
@@ -221,13 +302,12 @@
     }
     const frameW = num("frameW"), frameH = num("frameH");
     const kMD = num("calcKMD"), kCD = num("calcKCD");
-    const elMD = num("calcElMD"), elCD = num("calcElCD"), tension = num("tensionPct");
-    const bleed = num("bleed"), scale = num("printerScale"), sewKMD = num("sewKMD"), sewKCD = num("sewKCD");
+    const elMD = num("calcElMD"), elCD = num("calcElCD");
+    const bleed = num("bleed");
     const orientation = $("calcOrientation").value;
-    if (![frameW,frameH,kMD,kCD,elMD,elCD,tension,bleed,scale,sewKMD,sewKCD].every(Number.isFinite) ||
+    if (![frameW,frameH,kMD,kCD,elMD,elCD,bleed].every(Number.isFinite) ||
         !validPositive(frameW) || !validPositive(frameH) || !validPositive(kMD) ||
-        !validPositive(kCD) || elMD < 0 || elCD < 0 || tension < 0 || tension > 100 ||
-        bleed < 0 || scale <= -100 || !validPositive(sewKMD) || !validPositive(sewKCD)) {
+        !validPositive(kCD) || elMD < 0 || elCD < 0 || bleed < 0) {
       $("outW").textContent = $("outH").textContent = "—";
       $("outWPercent").textContent = $("outHPercent").textContent = "Paramètres à vérifier";
       $("rollWarning").classList.add("hidden");
@@ -237,19 +317,14 @@
     const axes = orientationAxes(orientation);
     const kWidth = axisValue(axes.width,kMD,kCD);
     const kHeight = axisValue(axes.height,kMD,kCD);
-    const sewWidth = axisValue(axes.width,sewKMD,sewKCD);
-    const sewHeight = axisValue(axes.height,sewKMD,sewKCD);
-    // Coefficient de tension : le tissu est imprimé plus petit puis tendu au montage.
-    const kElMD = 1 + (elMD/100)*(tension/100);
-    const kElCD = 1 + (elCD/100)*(tension/100);
-    const elWidth = axisValue(axes.width,kElMD,kElCD);
-    const elHeight = axisValue(axes.height,kElMD,kElCD);
+    // Élasticité : le tissu est imprimé plus petit puis tendu au montage (allongement mesuré au test).
+    const elWidth = 1 + axisValue(axes.width,elMD,elCD)/100;
+    const elHeight = 1 + axisValue(axes.height,elMD,elCD)/100;
     // Le fond perdu est une cible FINALE (tissu tendu) : intégré avant le calcul inverse.
     const finalTargetW = frameW + 2*(bleed/10);
     const finalTargetH = frameH + 2*(bleed/10);
-    const printerFactor = 1 + scale/100;
-    const outW = finalTargetW / (kWidth * sewWidth * printerFactor * elWidth);
-    const outH = finalTargetH / (kHeight * sewHeight * printerFactor * elHeight);
+    const outW = finalTargetW / (kWidth * elWidth);
+    const outH = finalTargetH / (kHeight * elHeight);
     const correctionW = (outW/frameW - 1)*100;
     const correctionH = (outH/frameH - 1)*100;
     $("outW").textContent = `${outW.toFixed(2)} cm`;
@@ -259,25 +334,23 @@
     $("calcBreakdown").textContent =
       `Cible finale (tissu tendu, fond perdu inclus) : ${finalTargetW.toFixed(2)} × ${finalTargetH.toFixed(2)} cm. `+
       `Largeur = axe ${axes.width}, hauteur = axe ${axes.height}. `+
-      `Thermique : ${kWidth.toFixed(4)} / ${kHeight.toFixed(4)} · couture : ${sewWidth.toFixed(4)} / ${sewHeight.toFixed(4)} · `+
-      `tension : ${elWidth.toFixed(4)} / ${elHeight.toFixed(4)} · imprimeur : ${printerFactor.toFixed(4)}. `+
-      `Formule : cible ÷ (thermique × couture × tension × imprimeur). `+
-      `Après l'agrandissement de l'imprimeur, le visuel mesurera ${(outW*printerFactor).toFixed(2)} × ${(outH*printerFactor).toFixed(2)} cm sur papier.`;
-    // Contrôle laize : la dimension transversale (CD) sur papier doit rentrer dans la bobine.
+      `Coefficient thermique : ${kWidth.toFixed(4)} / ${kHeight.toFixed(4)} · élasticité : ${elWidth.toFixed(4)} / ${elHeight.toFixed(4)}. `+
+      `Formule : cible ÷ (coefficient thermique × coefficient d'élasticité).`;
+    // Contrôle laize : la dimension transversale (CD) doit rentrer dans la bobine.
     const test = historyData.find(t => t.testId === $("calcTestSelect").value);
     const roll = test ? Number(test.rollWidth) : NaN;
-    const cdPaper = (axes.width === "CD" ? outW : outH) * printerFactor;
+    const cdDim = axes.width === "CD" ? outW : outH;
     const rw = $("rollWarning");
-    if (validPositive(roll) && cdPaper > roll) {
-      rw.textContent = `Attention : la dimension transversale à imprimer (${cdPaper.toFixed(2)} cm) dépasse la laize de la bobine (${roll.toFixed(2)} cm). Changer l'orientation ou la bobine.`;
+    if (validPositive(roll) && cdDim > roll) {
+      rw.textContent = `Attention : la dimension transversale à imprimer (${cdDim.toFixed(2)} cm) dépasse la laize de la bobine (${roll.toFixed(2)} cm). Changer l'orientation ou la bobine.`;
       rw.classList.remove("hidden");
     } else rw.classList.add("hidden");
     lastCalculation = {
       type:"calculation", calculationId:makeId(), createdAt:new Date().toISOString(),
       selectedTestId:$("calcTestSelect").value || "",
       orientation, frameWidth:frameW, frameHeight:frameH, bleedPerSideMm:bleed,
-      printerScalePercent:scale, sewKMD, sewKCD, thermalKMD:kMD, thermalKCD:kCD,
-      elasticMDPct:elMD, elasticCDPct:elCD, tensionPct:tension,
+      printerScalePercent:0, sewKMD:1, sewKCD:1, thermalKMD:kMD, thermalKCD:kCD,
+      elasticMDPct:elMD, elasticCDPct:elCD, tensionPct:100,
       illustratorWidth:outW, illustratorHeight:outH,
       correctionWidthPercent:correctionW, correctionHeightPercent:correctionH,
       widthAxis:axes.width, heightAxis:axes.height
@@ -310,7 +383,7 @@
 
   async function refreshHistory() {
     if (!apiReady()) {
-      $("historyBody").innerHTML = '<tr><td colspan="11" class="empty">Configure l’URL Apps Script dans config.js pour charger l’historique.</td></tr>';
+      $("historyBody").innerHTML = '<tr><td colspan="14" class="empty">Configure l’URL Apps Script dans config.js pour charger l’historique.</td></tr>';
       return;
     }
     $("historyCount").textContent = "Chargement…";
@@ -318,9 +391,8 @@
       const response = await jsonp(cfg.APPS_SCRIPT_URL);
       if (!response || !response.ok) throw new Error(response?.error || "Réponse invalide.");
       const server = response.tests || [];
-      staleBackend = server.length > 0 && !("elasticMDPct" in server[0]);
-      const pending = historyData.filter(t => !server.some(x => x.testId === t.testId) && t._pending);
-      historyData = [...pending, ...server];
+      staleBackend = server.length > 0 && !("paperWidth" in server[0]);
+      historyData = mergeServer(server);
       renderHistory();
       populateTestSelect();
       if (staleBackend) {
@@ -329,7 +401,7 @@
       }
     } catch (err) {
       $("historyCount").textContent = "Erreur de connexion";
-      $("historyBody").innerHTML = `<tr><td colspan="11" class="empty">${escapeHtml(err.message)}</td></tr>`;
+      $("historyBody").innerHTML = `<tr><td colspan="14" class="empty">${escapeHtml(err.message)}</td></tr>`;
     }
   }
 
@@ -341,14 +413,17 @@
     const query = $("historySearch").value.toLowerCase().trim();
     const rows = historyData.filter(t => [t.testId,t.fabric,t.supplier,t.testDate].join(" ").toLowerCase().includes(query));
     $("historyCount").textContent = `${rows.length} test(s)`;
+    const m = v => hasVal(v) ? String(Number(v)) : "—";
+    const meas = (r,p,l) => `${m(r)} / ${m(p)} / ${m(l)}`;
     $("historyBody").innerHTML = rows.length ? rows.map(t => `<tr>
       <td>${escapeHtml(t.testId)}</td><td>${escapeHtml(t.testDate)}</td>
       <td>${escapeHtml(t.fabric)}</td><td>${escapeHtml(t.supplier)}</td>
       <td>${fmt(Number(t.rollWidth),1)} cm</td>
       <td>${fmt(Number(t.thermalVariationMD))}%</td><td>${fmt(Number(t.thermalVariationCD))}%</td>
-      <td>${fmtPct(t.elasticMDPct)}</td><td>${fmtPct(t.elasticCDPct)}</td>
-      <td>${fmtPct(t.residualMDPct)}</td><td>${fmtPct(t.residualCDPct)}</td>
-    </tr>`).join("") : '<tr><td colspan="11" class="empty">Aucun résultat.</td></tr>';
+      <td class="meas">${meas(t.elasticMDRest,t.elasticMDPull,t.elasticMDRelease)}</td><td>${fmtPct(t.elasticMDPct)}</td><td>${fmtPct(t.residualMDPct)}</td>
+      <td class="meas">${meas(t.elasticCDRest,t.elasticCDPull,t.elasticCDRelease)}</td><td>${fmtPct(t.elasticCDPct)}</td><td>${fmtPct(t.residualCDPct)}</td>
+      <td><div class="row-actions"><button type="button" class="mini-btn" data-act="edit" data-id="${escapeHtml(t.testId)}">Modifier</button><button type="button" class="mini-btn danger" data-act="delete" data-id="${escapeHtml(t.testId)}">Supprimer</button></div></td>
+    </tr>`).join("") : '<tr><td colspan="14" class="empty">Aucun résultat.</td></tr>';
   }
 
   function populateTestSelect() {
@@ -380,18 +455,34 @@
     e.preventDefault(); setMessage("testMessage","Préparation de l'enregistrement…");
     try {
       const payload = readTestForm();
+      const isUpdate = payload.type === "test_update";
+      if (isUpdate && staleBackend) throw new Error(STALE_MSG);
       $("testIdPreview").textContent = payload.testId;
       await saveToSheet(payload);
-      addLocalTest(payload);
-      setMessage("testMessage",`Envoi effectué pour ${payload.testId}. Vérification dans Google Sheets…`);
-      const ok = await verifySaved(payload.testId);
-      setMessage("testMessage", ok
-        ? `Test ${payload.testId} enregistré et confirmé dans Google Sheets.`
-        : `Envoi effectué pour ${payload.testId}, mais non confirmé. Vérifie la ligne dans Google Sheets.`, !ok);
+      upsertLocal(payload);
+      if (isUpdate) {
+        resetTest(); switchView("historyView");
+        setMessage("historyMessage",`Mise à jour envoyée pour ${payload.testId}. Vérification…`);
+        const ok = await pollServer(tests => tests.some(t => t.testId === payload.testId && String(t.updatedAt||"") === payload.updatedAt));
+        setMessage("historyMessage", ok ? `Test ${payload.testId} mis à jour et confirmé dans Google Sheets.` : `Mise à jour envoyée pour ${payload.testId}, mais non confirmée. Vérifie la ligne dans Google Sheets.`, !ok);
+      } else {
+        setMessage("testMessage",`Envoi effectué pour ${payload.testId}. Vérification dans Google Sheets…`);
+        const ok = await pollServer(tests => tests.some(t => t.testId === payload.testId));
+        setMessage("testMessage", ok
+          ? `Test ${payload.testId} enregistré et confirmé dans Google Sheets.`
+          : `Envoi effectué pour ${payload.testId}, mais non confirmé. Vérifie la ligne dans Google Sheets.`, !ok);
+      }
     } catch(err) { setMessage("testMessage",err.message,true); }
   });
+  $("cancelEdit").addEventListener("click",()=>{ resetTest(); switchView("historyView"); });
+  $("historyBody").addEventListener("click",e=>{
+    const btn = e.target.closest("button[data-act]");
+    if (!btn) return;
+    if (btn.dataset.act === "edit") startEdit(btn.dataset.id);
+    else if (btn.dataset.act === "delete") deleteTest(btn.dataset.id);
+  });
   $("resetTest").addEventListener("click",resetTest);
-  ["frameW","frameH","tensionPct","calcOrientation","bleed","printerScale","sewKMD","sewKCD"].forEach(id=>$(id).addEventListener("input",renderCalculation));
+  ["frameW","frameH","calcOrientation","bleed"].forEach(id=>$(id).addEventListener("input",renderCalculation));
   $("calcTestSelect").addEventListener("change",()=>{
     const test=historyData.find(t=>t.testId===$("calcTestSelect").value);
     if(test) loadTestIntoCalculator(test);
@@ -403,7 +494,7 @@
   $("copyCalc").addEventListener("click",()=>{
     if(!lastCalculation) return setMessage("calcMessage","Renseigne les paramètres du calcul.",true);
     const c=lastCalculation;
-    const text=`DUO TEXTILE CALCULATOR\nTest : ${c.selectedTestId}\nTension montage : ${c.tensionPct} % (élasticité MD ${c.elasticMDPct} % / CD ${c.elasticCDPct} %)\nOrientation : ${c.orientation}\nCadre entre gorges : ${c.frameWidth} x ${c.frameHeight} cm\nFond perdu final : ${c.bleedPerSideMm} mm/côté\nDimensions Illustrator : ${c.illustratorWidth.toFixed(2)} x ${c.illustratorHeight.toFixed(2)} cm\nCorrections : largeur ${c.correctionWidthPercent.toFixed(2)} % / hauteur ${c.correctionHeightPercent.toFixed(2)} %`;
+    const text=`DUO TEXTILE CALCULATOR\nTest : ${c.selectedTestId}\nCoefficients thermiques : MD ${Number(c.thermalKMD).toFixed(4)} / CD ${Number(c.thermalKCD).toFixed(4)}\nÉlasticité : MD ${c.elasticMDPct} % / CD ${c.elasticCDPct} %\nOrientation : ${c.orientation}\nCadre entre gorges : ${c.frameWidth} x ${c.frameHeight} cm\nFond perdu final : ${c.bleedPerSideMm} mm/côté\nDimensions Illustrator : ${c.illustratorWidth.toFixed(2)} x ${c.illustratorHeight.toFixed(2)} cm\nCorrections : largeur ${c.correctionWidthPercent.toFixed(2)} % / hauteur ${c.correctionHeightPercent.toFixed(2)} %`;
     navigator.clipboard.writeText(text).then(()=>setMessage("calcMessage","Résultats copiés.")).catch(()=>setMessage("calcMessage","Copie non disponible dans ce navigateur.",true));
   });
   $("saveCalc").addEventListener("click",async()=>{
@@ -416,7 +507,6 @@
 
   $("testDate").value = new Date().toISOString().slice(0,10);
   $("bleed").value = cfg.DEFAULT_BLEED_MM ?? 5;
-  $("printerScale").value = cfg.DEFAULT_PRINTER_SCALE_PERCENT ?? 1;
   $("testIdPreview").textContent = "Généré à l'enregistrement";
   updateAxisLabels();
   renderCalculation();
